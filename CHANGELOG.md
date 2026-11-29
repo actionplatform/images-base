@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0 — 2026-11-29
+
+### Features
+- **ap-build:** php, rust and csharp answer every verb, and `package` writes `bootstrap` for `provided.al2023` and the docker overlay: PHP ships the app with its production `vendor/` and a static PHP CLI for the target arch (static-php-cli 8.5.8, sha256 pinned) behind `php -S`, with Laravel's storage, caches and SQLite under /tmp; Rust one static musl binary, cross-linked by cargo-zigbuild; C# a self-contained `dotnet publish` of the web project (#47)
+- **images:** build-/runtime- php 8.5, rust 1.90 and csharp 10.0 (#47)
+
+### Bug Fixes
+- **ci:** the runtime smoke passes the Go version to the template as is (#49)
+
 ## v0.3.1 — 2026-11-28
 
 ### Bug Fixes
