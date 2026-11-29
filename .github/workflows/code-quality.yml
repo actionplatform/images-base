@@ -20,6 +20,47 @@ jobs:
       - run: ruff check . && ruff format --check .
       - run: pytest -q
 
+  windows:
+    name: windows (${{ matrix.language }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            template: projects/web/python/fastapi
+            required: "fastapi/__init__.py pydantic_core/*aarch64-linux-gnu.so"
+          - language: node
+            template: projects/web/node/fastify
+            required: "dist/server.js node_modules/fastify/package.json"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: actionplatform/templates
+          path: templates
+      - uses: actions/checkout@v5
+        with:
+          repository: actionplatform/apx-aws-lambda
+          path: plugin
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+      - run: pip install -e ".[dev]" -r images/python/tools.txt cookiecutter
+      - run: pytest -q
+      - run: >-
+          .github/scripts/windows-sam-build.ps1
+          -Language ${{ matrix.language }}
+          -Template templates/${{ matrix.template }}
+          -Overlay plugin/apx_aws_lambda/overlays/cloud/aws/lambda
+          -Required ("${{ matrix.required }}" -split ' ')
+
   versions:
     runs-on: ubuntu-latest
     outputs:
