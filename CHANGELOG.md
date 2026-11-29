@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.1 — 2026-11-28
+
+### Bug Fixes
+- **ci:** drop Python 3.10 and render a full go directive in the runtime smoke
+
 ## v0.3.0 — 2026-09-27
 
 ### Bug Fixes
