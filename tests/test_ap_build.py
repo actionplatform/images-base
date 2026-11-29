@@ -153,16 +153,68 @@ class PackageTest(unittest.TestCase):
         (self.root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
         (self.root / "pyproject.toml").write_text('[tool.poetry]\nname = "app"\n')
         ran = []
+
+        def record(command, cwd, env=None):
+            ran.append(command)
+
+            if command.startswith("poetry build"):
+                dist = self.root / ".ap-build" / "dist"
+                dist.mkdir(parents=True, exist_ok=True)
+                (dist / "app-0.1.0-py3-none-any.whl").write_text("")
+
         original = ap_build.sh
-        ap_build.sh = lambda command, cwd, env=None: ran.append(command)
+        ap_build.sh = record
         self.addCleanup(setattr, ap_build, "sh", original)
 
         package(self.root, self.root / "out")
 
         export = next(i for i, c in enumerate(ran) if c.startswith("poetry export"))
-        wheel = next(i for i, c in enumerate(ran) if c.endswith("/*.whl"))
+        wheel = next(i for i, c in enumerate(ran) if c.endswith('-none-any.whl"'))
         self.assertLess(export, wheel)
         self.assertIn("--no-deps", ran[wheel])
+
+    def test_a_python_build_without_a_wheel_stops(self):
+        (self.root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
+        (self.root / "pyproject.toml").write_text('[tool.poetry]\nname = "app"\n')
+        original = ap_build.sh
+        ap_build.sh = lambda command, cwd, env=None: None
+        self.addCleanup(setattr, ap_build, "sh", original)
+
+        with self.assertRaises(SystemExit):
+            package(self.root, self.root / "out")
+
+    def test_the_start_script_has_unix_line_endings(self):
+        (self.root / "platform.toml").write_text('[project]\nlanguage = "go"\n')
+
+        script = ap_build.write_start(self.root, self.root, line="./bootstrap")
+
+        self.assertNotIn(b"\r", script.read_bytes())
+
+    def test_node_installs_from_the_lock_when_there_is_one(self):
+        (self.root / "platform.toml").write_text('[project]\nlanguage = "node"\n')
+
+        self.assertEqual(
+            command(self.root, "install"), "npm install --no-audit --no-fund"
+        )
+
+        (self.root / "package-lock.json").write_text("{}")
+
+        self.assertEqual(command(self.root, "install"), "npm ci --no-audit --no-fund")
+
+    def test_go_cross_compiles_through_the_environment(self):
+        (self.root / "platform.toml").write_text('[project]\nlanguage = "go"\n')
+        ran = []
+        original = ap_build.sh
+        ap_build.sh = lambda command, cwd, env=None: ran.append((command, env))
+        self.addCleanup(setattr, ap_build, "sh", original)
+
+        package(self.root, self.root / "out")
+
+        line, env = ran[0]
+        self.assertTrue(line.startswith("go build "))
+        self.assertEqual(env["GOOS"], "linux")
+        self.assertEqual(env["GOARCH"], GO_ARCH[ap_build.ARCH])
+        self.assertEqual(env["CGO_ENABLED"], "0")
 
     def jvm(self, *jars, chosen=None):
         build = f'\n[build]\njar = "{chosen}"\n' if chosen else ""
@@ -305,3 +357,68 @@ class PolyglotPackageTest(unittest.TestCase):
 
         with self.assertRaises(SystemExit):
             package(self.root, self.out)
+
+
+class ShellTest(unittest.TestCase):
+    def test_a_line_runs_in_sh_when_there_is_one(self):
+        calls = []
+        original = ap_build.subprocess.run
+
+        def fake(args, **kwargs):
+            calls.append((args, kwargs))
+            return subprocess.CompletedProcess(args, 0)
+
+        ap_build.subprocess.run = fake
+        self.addCleanup(setattr, ap_build.subprocess, "run", original)
+        which = ap_build.shutil.which
+        self.addCleanup(setattr, ap_build.shutil, "which", which)
+
+        ap_build.shutil.which = lambda name: "/bin/sh"
+        ap_build.shell("echo hi", Path.cwd())
+        ap_build.shutil.which = lambda name: None
+        ap_build.shell("echo hi", Path.cwd())
+
+        self.assertEqual(calls[0][0], ["sh", "-c", "echo hi"])
+        self.assertEqual(calls[1][0], "echo hi")
+        self.assertTrue(calls[1][1]["shell"])
+
+
+class SamBuildTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        (self.root / "platform.toml").write_text(
+            '[project]\nlanguage = "node"\n\n[build]\npackage = "echo built"\nstart = "node server.js"\n'
+        )
+        (self.root / "Makefile").write_text(
+            'build-ApiFunction:\n\tAP_ARTIFACTS="$(ARTIFACTS_DIR)" ap-build package\n'
+        )
+        (self.root / "template.yaml").write_text(
+            "Description: demo \u2014 node\nResources:\n  ApiFunction:\n    Properties:\n      CodeUri: .\n      Handler: run.sh\n",
+            encoding="utf-8",
+        )
+        cwd = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, cwd)
+
+    def test_it_leaves_what_sam_build_would(self):
+        stale = self.root / ".aws-sam" / "build" / "Old"
+        stale.mkdir(parents=True)
+
+        self.assertEqual(main([ap_build.SAM_BUILD]), 0)
+
+        build = self.root / ".aws-sam" / "build"
+        self.assertTrue((build / "ApiFunction" / "run.sh").is_file())
+        self.assertFalse(stale.exists())
+        template = (build / "template.yaml").read_text(encoding="utf-8")
+        self.assertIn("CodeUri: ApiFunction\n", template)
+        self.assertIn("demo \u2014 node", template)
+
+    def test_a_makefile_without_one_target_is_refused(self):
+        (self.root / "Makefile").write_text("build-A:\n\ttrue\nbuild-B:\n\ttrue\n")
+
+        with self.assertRaises(SystemExit) as caught:
+            main([ap_build.SAM_BUILD])
+
+        self.assertIn("found 2", str(caught.exception))
