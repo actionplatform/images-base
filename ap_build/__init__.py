@@ -2,7 +2,9 @@
 
 What a verb runs comes from `[build]` in the project's platform.toml; when the project says nothing, the language's convention (read from `[project] language`) does.
 
-`package` produces what a Lambda Web Adapter function runs: the app and its dependencies under `AP_ARTIFACTS`, plus `run.sh` (managed runtimes) with the start command baked in — or `bootstrap` (Go, PHP, Rust, C#: provided.al2023). `start` runs the command that serves HTTP on `$PORT`.
+`package` produces what a Lambda Web Adapter function runs: the app and its dependencies under `AP_ARTIFACTS`, plus `run.sh` (managed runtimes) with the start command baked in — or `bootstrap` (Go, PHP, Rust, C#: provided.al2023). `start` runs the command that serves HTTP on `$PORT`. `sam-build` leaves what `sam build` would, packaged the same way, on a machine without make.
+
+A line runs through `sh` when one is on PATH, else through the native shell (cmd on Windows).
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +23,7 @@ import urllib.request
 from pathlib import Path
 
 VERBS = ("install", "build", "test", "lint", "package", "start")
+SAM_BUILD = "sam-build"
 LANGUAGES = ("python", "node", "go", "java", "kotlin", "ruby", "php", "rust", "csharp")
 
 ARCH = os.environ.get("AP_ARCH", "arm64")
@@ -58,7 +62,7 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "start": "python -m uvicorn app:app --host 0.0.0.0 --port ${PORT:-8080}",
     },
     "node": {
-        "install": "[ -f package-lock.json ] && npm ci --no-audit --no-fund || npm install --no-audit --no-fund",
+        "install": "npm ci --no-audit --no-fund",
         "build": "npm run build",
         "test": "npm test",
         "lint": "npm run lint",
@@ -151,14 +155,34 @@ def command(root: Path, verb: str) -> str:
     if verb == "package":
         return ""
 
-    return DEFAULTS[language_of(root)][verb]
+    language = language_of(root)
+
+    if (
+        language == "node"
+        and verb == "install"
+        and not (root / "package-lock.json").is_file()
+    ):
+        return "npm install --no-audit --no-fund"
+
+    return DEFAULTS[language][verb]
+
+
+def shell(line: str, root: Path, env: dict[str, str] | None = None) -> int:
+    environment = {**os.environ, **(env or {})}
+
+    if shutil.which("sh"):
+        return subprocess.run(
+            ["sh", "-c", line], cwd=root, env=environment, check=False
+        ).returncode
+
+    return subprocess.run(
+        line, shell=True, cwd=root, env=environment, check=False
+    ).returncode
 
 
 def sh(line: str, root: Path, env: dict[str, str] | None = None) -> None:
     print(f"$ {line}", flush=True)
-    code = subprocess.run(
-        ["sh", "-c", line], cwd=root, env={**os.environ, **(env or {})}, check=False
-    ).returncode
+    code = shell(line, root, env)
 
     if code != 0:
         raise SystemExit(code)
@@ -181,7 +205,9 @@ def write_start(
 ) -> Path:
     script = artifacts / name
     script.write_text(
-        f'#!/bin/bash\nset -e\ncd "$(dirname "$0")"\n{env}exec {line or command(root, "start")}\n'
+        f'#!/bin/bash\nset -e\ncd "$(dirname "$0")"\n{env}exec {line or command(root, "start")}\n',
+        encoding="utf-8",
+        newline="\n",
     )
     script.chmod(0o755)
 
@@ -248,7 +274,14 @@ def composer() -> str:
         COMPOSER_SHA256,
         CACHE / f"composer-{COMPOSER_VERSION}.phar",
     )
-    php = shutil.which("php") or str(static_php(HOST_ARCH))
+    php = shutil.which("php")
+
+    if not php and platform.system() != "Linux":
+        raise SystemExit(
+            "ap-build: composer needs PHP on this machine: install PHP or Composer, or build in ghcr.io/actionplatform/build-php"
+        )
+
+    php = php or str(static_php(HOST_ARCH))
 
     return f'"{php}" "{phar}"'
 
@@ -290,6 +323,7 @@ EXCLUDED = {
     "Makefile",
     "requirements",
     "DEPLOY.md",
+    ".aws-sam",
 }
 
 
@@ -323,7 +357,12 @@ def package_python(root: Path, artifacts: Path) -> None:
         dist = root / ".ap-build" / "dist"
         shutil.rmtree(dist, ignore_errors=True)
         sh(f'poetry build --no-interaction -f wheel -o "{dist}"', root)
-        sh(f'{pip} --no-deps "{dist}"/*.whl', root)
+        wheels = " ".join(f'"{wheel}"' for wheel in sorted(dist.glob("*.whl")))
+
+        if not wheels:
+            raise SystemExit(f"ap-build package: poetry build left no wheel in {dist}")
+
+        sh(f"{pip} --no-deps {wheels}", root)
     else:
         copy_sources(root, artifacts, {"pyproject.toml", "poetry.lock"})
 
@@ -344,9 +383,9 @@ def package_node(root: Path, artifacts: Path) -> None:
 def package_go(root: Path, artifacts: Path) -> None:
     main = (manifest(root).get("build") or {}).get("main") or GO_MAIN
     sh(
-        f'GOOS=linux GOARCH={GO_ARCH[ARCH]} CGO_ENABLED=0 go build -ldflags="-s -w" '
-        f'-o "{artifacts}/bootstrap" {main}',
+        f'go build -ldflags="-s -w" -o "{artifacts / "bootstrap"}" {main}',
         root,
+        {"GOOS": "linux", "GOARCH": GO_ARCH[ARCH], "CGO_ENABLED": "0"},
     )
 
 
@@ -499,7 +538,7 @@ def dotnet_project(root: Path) -> Path:
         p
         for p in root.rglob("*.csproj")
         if not ({"tests", "test", "bin", "obj"} & set(p.relative_to(root).parts))
-        and "Microsoft.NET.Sdk.Web" in p.read_text()
+        and "Microsoft.NET.Sdk.Web" in p.read_text(encoding="utf-8")
     )
 
     if len(webs) != 1:
@@ -512,7 +551,7 @@ def dotnet_project(root: Path) -> Path:
 
 
 def assembly_of(project: Path) -> str:
-    text = project.read_text()
+    text = project.read_text(encoding="utf-8")
     start = text.find("<AssemblyName>")
 
     if start == -1:
@@ -551,9 +590,50 @@ PACKAGERS = {
 }
 
 
+def sam_build(root: Path) -> None:
+    """`.aws-sam/build` as `sam build` leaves it for `sam deploy` and `sam local`: the Makefile's one `build-<Function>` target packaged under `<Function>/`, and template.yaml with its `CodeUri: .` pointing there."""
+    makefile = root / "Makefile"
+    functions = (
+        re.findall(r"^build-(\w+):", makefile.read_text(encoding="utf-8"), re.M)
+        if makefile.is_file()
+        else []
+    )
+
+    if len(functions) != 1:
+        raise SystemExit(
+            f"ap-build {SAM_BUILD}: the Makefile needs one build-<Function> target, found {len(functions)}"
+        )
+
+    function = functions[0]
+    template, count = re.subn(
+        r"^(\s*CodeUri:\s*)\.\s*$",
+        rf"\g<1>{function}",
+        (root / "template.yaml").read_text(encoding="utf-8"),
+        flags=re.M,
+    )
+
+    if count != 1:
+        raise SystemExit(
+            f"ap-build {SAM_BUILD}: template.yaml needs one `CodeUri: .`, found {count}"
+        )
+
+    build = root / ".aws-sam" / "build"
+    shutil.rmtree(build, ignore_errors=True)
+    print(f"ap-build {SAM_BUILD} -> {build / function}", flush=True)
+    package(root, build / function)
+    (build / "template.yaml").write_text(template, encoding="utf-8")
+
+
 def run(root: Path, verb: str) -> int:
+    if verb == SAM_BUILD:
+        sam_build(root)
+
+        return 0
+
     if verb not in VERBS:
-        raise SystemExit(f"ap-build: unknown verb {verb!r}; one of {', '.join(VERBS)}")
+        raise SystemExit(
+            f"ap-build: unknown verb {verb!r}; one of {', '.join((*VERBS, SAM_BUILD))}"
+        )
 
     if verb == "package":
         artifacts = Path(
@@ -573,14 +653,18 @@ def run(root: Path, verb: str) -> int:
 
     print(f"ap-build {verb}: {line}", flush=True)
 
-    return subprocess.run(["sh", "-c", line], cwd=root, check=False).returncode
+    return shell(line, root)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
 
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
     if not args or args[0] in ("-h", "--help"):
-        print(f"usage: ap-build <{'|'.join(VERBS)}> [more verbs]")
+        print(f"usage: ap-build <{'|'.join((*VERBS, SAM_BUILD))}> [more verbs]")
 
         return 0 if args else 2
 
