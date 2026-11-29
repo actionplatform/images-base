@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.0 — 2026-11-29
+
+### Features
+- **ap-build:** runs on Windows (PowerShell, no `make`, no WSL): a line goes through `sh` when one is on PATH, else the native shell, and the defaults work in both (node install picks `npm ci`/`npm install` itself, Go cross-compiles through the environment, the Python wheel is globbed in Python). `run.sh`/`bootstrap` are written with LF endings, files are read as UTF-8, and composer without a local PHP stops on a non-Linux host instead of running the Linux static PHP (#53)
+- **ap-build:** `sam-build` leaves `.aws-sam/build` the way `sam build` does — the Makefile's one `build-<Function>` target packaged by `package` under `<Function>/`, and `template.yaml` with its `CodeUri` pointing there — so `sam deploy` and `sam local` follow on a machine without `make` (#53)
+
+### CI
+- **windows:** the unit tests and a `sam-build` of the python and node templates with the aws/lambda overlay on `windows-latest`, with neither `sh` nor `make` on PATH; the function is zipped with SAM's own Lambda permissions and checked, and the built template passes `sam validate --lint` (#53)
+
 ## v0.4.0 — 2026-11-29
 
 ### Features
