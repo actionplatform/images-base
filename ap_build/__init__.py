@@ -2,20 +2,25 @@
 
 What a verb runs comes from `[build]` in the project's platform.toml; when the project says nothing, the language's convention (read from `[project] language`) does.
 
-`package` produces what a Lambda Web Adapter function runs: the app and its dependencies under `AP_ARTIFACTS`, plus `run.sh` (managed runtimes) with the start command baked in — or `bootstrap` (Go, provided.al2023). `start` runs the command that serves HTTP on `$PORT`.
+`package` produces what a Lambda Web Adapter function runs: the app and its dependencies under `AP_ARTIFACTS`, plus `run.sh` (managed runtimes) with the start command baked in — or `bootstrap` (Go, PHP, Rust, C#: provided.al2023). `start` runs the command that serves HTTP on `$PORT`.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
+import urllib.request
 from pathlib import Path
 
 VERBS = ("install", "build", "test", "lint", "package", "start")
-LANGUAGES = ("python", "node", "go", "java", "kotlin", "ruby")
+LANGUAGES = ("python", "node", "go", "java", "kotlin", "ruby", "php", "rust", "csharp")
 
 ARCH = os.environ.get("AP_ARCH", "arm64")
 PY_PLATFORM = {"arm64": "manylinux2014_aarch64", "x86_64": "manylinux2014_x86_64"}
@@ -24,6 +29,25 @@ PY_VERSION = (
     os.environ.get("AP_PYTHON") or f"{sys.version_info.major}.{sys.version_info.minor}"
 )
 GO_MAIN = "./cmd/server"
+RUST_TARGET = {
+    "arm64": "aarch64-unknown-linux-musl",
+    "x86_64": "x86_64-unknown-linux-musl",
+}
+DOTNET_RID = {"arm64": "linux-arm64", "x86_64": "linux-x64"}
+HOST_ARCH = {"aarch64": "arm64", "arm64": "arm64"}.get(platform.machine(), "x86_64")
+CACHE = Path(os.environ.get("AP_CACHE") or Path.home() / ".cache" / "ap-build")
+
+PHP_VERSION = "8.5.8"
+PHP_URL = "https://dl.static-php.dev/static-php-cli/common/php-{version}-cli-linux-{arch}.tar.gz"
+PHP_SHA256 = {
+    "arm64": "af995ef6b3187b39932a00714dfb97e44bfa40a9243c4c29f61f19d583950753",
+    "x86_64": "517a18e0f0874de35669fe134eb3c52508e128a6d1da5bf890760cb800ada410",
+}
+PHP_ARCH = {"arm64": "aarch64", "x86_64": "x86_64"}
+COMPOSER_VERSION = "2.11.3"
+COMPOSER_URL = "https://getcomposer.org/download/{version}/composer.phar"
+COMPOSER_SHA256 = "04f8b003da4e3a2459056591fbfebd02b4dc3e5adeb158616b90cf55a65113ec"
+PHP_SERVE = "php -S 0.0.0.0:${PORT:-8080} -t public"
 
 DEFAULTS: dict[str, dict[str, str]] = {
     "python": {
@@ -67,6 +91,27 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "test": "bundle exec rspec",
         "lint": "bundle exec rubocop",
         "start": "bundle exec rackup -s webrick -o 0.0.0.0 -p ${PORT:-8080}",
+    },
+    "php": {
+        "install": "composer install --no-interaction",
+        "build": "",
+        "test": "composer test",
+        "lint": "composer lint",
+        "start": PHP_SERVE,
+    },
+    "rust": {
+        "install": "cargo fetch --locked",
+        "build": "cargo build --release --locked",
+        "test": "cargo test --locked",
+        "lint": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings",
+        "start": "./bootstrap",
+    },
+    "csharp": {
+        "install": "dotnet restore",
+        "build": "dotnet build -c Release --no-restore",
+        "test": "dotnet test -c Release",
+        "lint": "dotnet format --verify-no-changes",
+        "start": "./bootstrap",
     },
 }
 
@@ -127,14 +172,85 @@ def copy_tree(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
-def write_start(root: Path, artifacts: Path, name: str = "run.sh") -> Path:
+def write_start(
+    root: Path,
+    artifacts: Path,
+    name: str = "run.sh",
+    line: str | None = None,
+    env: str = "",
+) -> Path:
     script = artifacts / name
     script.write_text(
-        f'#!/bin/bash\nset -e\ncd "$(dirname "$0")"\nexec {command(root, "start")}\n'
+        f'#!/bin/bash\nset -e\ncd "$(dirname "$0")"\n{env}exec {line or command(root, "start")}\n'
     )
     script.chmod(0o755)
 
     return script
+
+
+def fetch(url: str, sha256: str, target: Path) -> Path:
+    """`url` saved at `target` once its sha256 matches; a cached copy that matches is reused."""
+    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == sha256:
+        return target
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    print(f"$ fetch {url}", flush=True)
+
+    request = urllib.request.Request(url, headers={"User-Agent": "ap-build"})
+
+    with urllib.request.urlopen(request, timeout=120) as response:
+        data = response.read()
+
+    digest = hashlib.sha256(data).hexdigest()
+
+    if digest != sha256:
+        raise SystemExit(f"ap-build: {url} has sha256 {digest}, expected {sha256}")
+
+    target.write_bytes(data)
+
+    return target
+
+
+def static_php(arch: str) -> Path:
+    """The static PHP CLI for `arch` (static-php-cli, pinned and checked), unpacked under the cache."""
+    php = CACHE / f"php-{PHP_VERSION}-{arch}" / "php"
+
+    if php.is_file():
+        return php
+
+    archive = fetch(
+        PHP_URL.format(version=PHP_VERSION, arch=PHP_ARCH[arch]),
+        PHP_SHA256[arch],
+        php.parent / "php.tar.gz",
+    )
+
+    with tarfile.open(archive) as tar:
+        member = tar.extractfile("php")
+
+        if member is None:
+            raise SystemExit(f"ap-build: {archive} has no php binary")
+
+        php.write_bytes(member.read())
+
+    php.chmod(0o755)
+    archive.unlink()
+
+    return php
+
+
+def composer() -> str:
+    """`composer` from PATH, else the pinned composer.phar run by PHP from PATH or the static PHP."""
+    if shutil.which("composer"):
+        return "composer"
+
+    phar = fetch(
+        COMPOSER_URL.format(version=COMPOSER_VERSION),
+        COMPOSER_SHA256,
+        CACHE / f"composer-{COMPOSER_VERSION}.phar",
+    )
+    php = shutil.which("php") or str(static_php(HOST_ARCH))
+
+    return f'"{php}" "{phar}"'
 
 
 def package(root: Path, artifacts: Path) -> None:
@@ -287,6 +403,141 @@ def package_ruby(root: Path, artifacts: Path) -> None:
     write_start(root, artifacts)
 
 
+LARAVEL_ENV = (
+    'export LARAVEL_STORAGE_PATH="${LARAVEL_STORAGE_PATH:-/tmp/storage}"\n'
+    'mkdir -p "$LARAVEL_STORAGE_PATH/framework/cache/data" "$LARAVEL_STORAGE_PATH/framework/sessions" '
+    '"$LARAVEL_STORAGE_PATH/framework/views" "$LARAVEL_STORAGE_PATH/logs" /tmp/bootstrap-cache\n'
+    'export APP_SERVICES_CACHE="${APP_SERVICES_CACHE:-/tmp/bootstrap-cache/services.php}"\n'
+    'export APP_PACKAGES_CACHE="${APP_PACKAGES_CACHE:-/tmp/bootstrap-cache/packages.php}"\n'
+    'export APP_CONFIG_CACHE="${APP_CONFIG_CACHE:-/tmp/bootstrap-cache/config.php}"\n'
+    'export APP_ROUTES_CACHE="${APP_ROUTES_CACHE:-/tmp/bootstrap-cache/routes-v7.php}"\n'
+    'export APP_EVENTS_CACHE="${APP_EVENTS_CACHE:-/tmp/bootstrap-cache/events.php}"\n'
+    'export LOG_CHANNEL="${LOG_CHANNEL:-stderr}" DB_DATABASE="${DB_DATABASE:-/tmp/database.sqlite}"\n'
+    'touch "$DB_DATABASE"\n'
+    "php artisan migrate --force --no-interaction >&2\n"
+)
+SLIM_ENV = 'export DATABASE_PATH="${DATABASE_PATH:-/tmp/app.sqlite}"\n'
+
+
+def package_php(root: Path, artifacts: Path) -> None:
+    """The app with its production vendor/ under app/ (Laravel has its own bootstrap/), the static PHP for the target arch as bin/php, and `bootstrap` serving public/ with `php -S`. Writable paths point at /tmp: Lambda's file system is read-only."""
+    sh(
+        f"{composer()} install --no-dev --no-interaction --prefer-dist --optimize-autoloader",
+        root,
+    )
+    app = artifacts / "app"
+    copy_sources(root, app)
+    copy_tree(root / "vendor", app / "vendor")
+    copy_tree(root / "composer.lock", app / "composer.lock")
+
+    binary = artifacts / "bin" / "php"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(static_php(ARCH), binary)
+
+    env = 'export PATH="$PWD/bin:$PATH"\ncd app\n'
+    env += LARAVEL_ENV if (root / "artisan").is_file() else SLIM_ENV
+    write_start(root, artifacts, "bootstrap", env=env)
+
+
+def rust_binary(root: Path) -> str:
+    chosen = (manifest(root).get("build") or {}).get("bin")
+
+    if chosen:
+        return str(chosen)
+
+    metadata = json.loads(
+        subprocess.run(
+            ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    bins = [
+        target["name"]
+        for package in metadata["packages"]
+        for target in package["targets"]
+        if "bin" in target["kind"]
+    ]
+
+    if len(bins) != 1:
+        raise SystemExit(
+            f"ap-build package: cargo has {len(bins)} binaries ({', '.join(bins) or 'none'}); name the one to ship with [build] bin"
+        )
+
+    return bins[0]
+
+
+def package_rust(root: Path, artifacts: Path) -> None:
+    """One static musl binary named `bootstrap`; cargo-zigbuild cross-links when it is installed."""
+    target = RUST_TARGET[ARCH]
+    binary = rust_binary(root)
+
+    if shutil.which("rustup"):
+        sh(f"rustup target add {target}", root)
+
+    cargo = "cargo zigbuild" if shutil.which("cargo-zigbuild") else "cargo build"
+    sh(f"{cargo} --release --locked --target {target} --bin {binary}", root)
+    shutil.copy2(root / "target" / target / "release" / binary, artifacts / "bootstrap")
+
+
+def dotnet_project(root: Path) -> Path:
+    chosen = (manifest(root).get("build") or {}).get("project")
+
+    if chosen:
+        project = root / chosen
+
+        if not project.is_file():
+            raise SystemExit(
+                f"ap-build package: [build] project {chosen} does not exist"
+            )
+
+        return project
+
+    webs = sorted(
+        p
+        for p in root.rglob("*.csproj")
+        if not ({"tests", "test", "bin", "obj"} & set(p.relative_to(root).parts))
+        and "Microsoft.NET.Sdk.Web" in p.read_text()
+    )
+
+    if len(webs) != 1:
+        names = ", ".join(str(p.relative_to(root)) for p in webs) or "none"
+        raise SystemExit(
+            f"ap-build package: {len(webs)} web projects ({names}); name the one to ship with [build] project"
+        )
+
+    return webs[0]
+
+
+def assembly_of(project: Path) -> str:
+    text = project.read_text()
+    start = text.find("<AssemblyName>")
+
+    if start == -1:
+        return project.stem
+
+    return text[start + len("<AssemblyName>") : text.index("</AssemblyName>")].strip()
+
+
+def package_csharp(root: Path, artifacts: Path) -> None:
+    """A self-contained `dotnet publish` for the target arch — no .NET runtime on the host — and `bootstrap` running its executable."""
+    project = dotnet_project(root)
+    sh(
+        f'dotnet publish "{project}" -c Release -r {DOTNET_RID[ARCH]} --self-contained true '
+        f'-p:PublishReadyToRun=false -p:RestoreLockedMode=false -o "{artifacts}"',
+        root,
+    )
+    write_start(
+        root,
+        artifacts,
+        "bootstrap",
+        line=f"./{assembly_of(project)}",
+        env='export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT="${DOTNET_SYSTEM_GLOBALIZATION_INVARIANT:-1}"\n',
+    )
+
+
 PACKAGERS = {
     "python": package_python,
     "node": package_node,
@@ -294,6 +545,9 @@ PACKAGERS = {
     "java": package_jvm,
     "kotlin": package_jvm,
     "ruby": package_ruby,
+    "php": package_php,
+    "rust": package_rust,
+    "csharp": package_csharp,
 }
 
 

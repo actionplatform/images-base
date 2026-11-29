@@ -17,7 +17,7 @@
 
 ---
 
-Every language you ship needs two images: one with the toolchain to build it, one slim runtime to run it. Written per project, they drift: a different `npm ci` here, a different `go build` flags there, a Lambda package built against the wrong Python. **images-base** is that pair for Python, Node, Go, Java/Kotlin and Ruby, with one entrypoint, `ap-build`, and six verbs that mean the same thing in every language. CI, a developer's machine and the platform's worker run the same commands.
+Every language you ship needs two images: one with the toolchain to build it, one slim runtime to run it. Written per project, they drift: a different `npm ci` here, a different `go build` flags there, a Lambda package built against the wrong Python. **images-base** is that pair for Python, Node, Go, Java/Kotlin, Ruby, PHP, Rust and C#, with one entrypoint, `ap-build`, and six verbs that mean the same thing in every language. CI, a developer's machine and the platform's worker run the same commands.
 
 ## Quickstart
 
@@ -36,6 +36,9 @@ Run it in a project with a `platform.toml`; what each verb runs comes from `[bui
 | <img src="assets/icons/go.svg" width="28" alt="Go"> | `build-go` | 1.26 · **1.27** | `GOTOOLCHAIN=auto`, `CGO_ENABLED=0` | `runtime-go` — distroless `static` |
 | <img src="assets/icons/java.svg" width="28" alt="Java"> <img src="assets/icons/kotlin.svg" width="28" alt="Kotlin"> | `build-java` | 17 · **21** · 25 | <img src="assets/icons/maven.svg" width="14" alt=""> Maven 3.9 — Java and Kotlin | `runtime-java` — distroless `java<version>` |
 | <img src="assets/icons/ruby.svg" width="28" alt="Ruby"> | `build-ruby` | **3.3** · 3.4 · 4.0 | bundler · a compiler for native gems | `runtime-ruby` — `ruby:<version>-slim`, non-root (no distroless Ruby exists) |
+| <img src="assets/icons/php.svg" width="28" alt="PHP"> | `build-php` | **8.5** | <img src="assets/icons/composer.svg" width="14" alt=""> composer · a static PHP CLI per target arch (static-php-cli, checksum pinned) | `runtime-php` — `debian:bookworm-slim`, non-root; the package carries its own PHP |
+| <img src="assets/icons/rust.svg" width="28" alt="Rust"> | `build-rust` | **1.90** | rustup · musl · cargo-zigbuild to cross-link arm64/x86_64 | `runtime-rust` — distroless `static` |
+| <img src="assets/icons/csharp.svg" width="28" alt="C#"> | `build-csharp` | **10.0** | .NET SDK 9.0 and 10.0 (`global.json` picks) | `runtime-csharp` — `dotnet/runtime-deps`, the package is self-contained |
 
 Every build image also carries `git`, `make`, `zip` and `ap-build` — `make` for `sam build`'s Makefile, `git` and `curl` for CI jobs that run inside the image. `build-python` installs its tools — poetry, poetry-plugin-export, aws-sam-cli — at the exact versions in [`images/python/tools.txt`](images/python/tools.txt) (Dependabot bumps them), in a virtualenv at `/opt/tools`, apart from the interpreter's own packages. `AP_PYTHON` defaults to the interpreter's version, so a Lambda package targets the Python the image runs.
 
@@ -69,14 +72,14 @@ test    = "vitest run"
 start   = "node dist/server.js"
 ```
 
-| Verb | <img src="assets/icons/python.svg" width="14" alt=""> python | <img src="assets/icons/nodejs.svg" width="14" alt=""> node | <img src="assets/icons/go.svg" width="14" alt=""> go | <img src="assets/icons/java.svg" width="14" alt=""> java · kotlin | <img src="assets/icons/ruby.svg" width="14" alt=""> ruby |
-|---|---|---|---|---|---|
-| `install` | `poetry install` | `npm ci` | `go mod download` | `mvn dependency:go-offline` | `bundle install` |
-| `build` | — | `npm run build` | `go build ./...` | `mvn -DskipTests package` | — |
-| `test` | `pytest` | `npm test` | `go test ./...` | `mvn test` | `bundle exec rspec` |
-| `lint` | `ruff check && ruff format --check` | `npm run lint` | `go vet ./...` | `mvn checkstyle:check` | `bundle exec rubocop` |
-| `start` | `uvicorn app:app --port $PORT` | `node dist/server.js` | `./bootstrap` | `java -jar app.jar --server.port=$PORT` | `rackup -s webrick -p $PORT` |
-| `package` | wheel + deps for the target platform | `dist/` + pruned `node_modules` | static `bootstrap` from `./cmd/server` | `target/*.jar` → `app.jar` | app + `vendor/bundle` |
+| Verb | <img src="assets/icons/python.svg" width="14" alt=""> python | <img src="assets/icons/nodejs.svg" width="14" alt=""> node | <img src="assets/icons/go.svg" width="14" alt=""> go | <img src="assets/icons/java.svg" width="14" alt=""> java · kotlin | <img src="assets/icons/ruby.svg" width="14" alt=""> ruby | <img src="assets/icons/php.svg" width="14" alt=""> php | <img src="assets/icons/rust.svg" width="14" alt=""> rust | <img src="assets/icons/csharp.svg" width="14" alt=""> csharp |
+|---|---|---|---|---|---|---|---|---|
+| `install` | `poetry install` | `npm ci` | `go mod download` | `mvn dependency:go-offline` | `bundle install` | `composer install` | `cargo fetch --locked` | `dotnet restore` |
+| `build` | — | `npm run build` | `go build ./...` | `mvn -DskipTests package` | — | — | `cargo build --release` | `dotnet build -c Release` |
+| `test` | `pytest` | `npm test` | `go test ./...` | `mvn test` | `bundle exec rspec` | `composer test` | `cargo test` | `dotnet test` |
+| `lint` | `ruff check && ruff format --check` | `npm run lint` | `go vet ./...` | `mvn checkstyle:check` | `bundle exec rubocop` | `composer lint` | `cargo fmt --check && cargo clippy` | `dotnet format --verify-no-changes` |
+| `start` | `uvicorn app:app --port $PORT` | `node dist/server.js` | `./bootstrap` | `java -jar app.jar --server.port=$PORT` | `rackup -s webrick -p $PORT` | `php -S 0.0.0.0:$PORT -t public` | `./bootstrap` | `./bootstrap` |
+| `package` | wheel + deps for the target platform | `dist/` + pruned `node_modules` | static `bootstrap` from `./cmd/server` | `target/*.jar` → `app.jar` | app + `vendor/bundle` | app + production `vendor/` + static `bin/php`, `bootstrap` | static musl `bootstrap` | self-contained `dotnet publish`, `bootstrap` |
 
 `package` assembles what a **Lambda Web Adapter** function runs, under `AP_ARTIFACTS` (default `.ap-build/package`): the app, its dependencies and `run.sh` — `exec <start>` — for the managed runtimes, or `bootstrap` for Go on `provided.al2023`. `AP_ARCH` (`arm64`, default, or `x86_64`) and `AP_PYTHON` (`3.12`) pick the target. A project with its own `[build] package` line runs that instead and still gets `run.sh`; `[build] main` names the Go package to build; `[build] jar` the jar to ship when `target/` holds more than one (Java and Kotlin stop otherwise).
 
@@ -102,7 +105,7 @@ CMD ["dist/server.js"]
 
 `runtime-python`'s entrypoint is `python3` on purpose: an app's image gives only the arguments (`CMD ["-m", "uvicorn", "app:app", …]`), the same way the distroless Node and Java runtimes take theirs. Every runtime runs as `65532:65532`, owner of `/app`.
 
-Lambda packages keep the managed runtimes (`python3.12`, `nodejs22.x`, `java17`, `provided.al2023`, `ruby3.3`); distroless is for containers.
+Lambda packages keep the managed runtimes (`python3.12`, `nodejs22.x`, `java17`, `provided.al2023` for Go, PHP, Rust and C#, `ruby3.3`); distroless is for containers.
 
 ## How it fits in Action Platform
 
