@@ -14,7 +14,7 @@ docker run --rm -v "$PWD:/w" ghcr.io/actionplatform/build-node install build tes
 
 | | Build image | Versions (**default**) | Toolchain | Runtime image |
 |:-:|---|---|---|---|
-| <img src="assets/icons/python.svg" width="28" alt="Python"> | `build-python` | 3.10 · 3.11 · **3.12** · 3.13 · 3.14 | <img src="assets/icons/poetry.svg" width="14" alt=""> poetry · aws-sam-cli | `runtime-python` — `python:<version>-slim`, non-root, `python3` as entrypoint (distroless ships only the Debian Python) |
+| <img src="assets/icons/python.svg" width="28" alt="Python"> | `build-python` | 3.11 · **3.12** · 3.13 · 3.14 | <img src="assets/icons/poetry.svg" width="14" alt=""> poetry · aws-sam-cli | `runtime-python` — `python:<version>-slim`, non-root, `python3` as entrypoint (distroless ships only the Debian Python) |
 | <img src="assets/icons/nodejs.svg" width="28" alt="Node.js"> | `build-node` | **22** · 24 · 26 | <img src="assets/icons/npm.svg" width="14" alt=""> npm | `runtime-node` — distroless `nodejs<version>` |
 | <img src="assets/icons/go.svg" width="28" alt="Go"> | `build-go` | 1.26 · **1.27** | `GOTOOLCHAIN=auto`, `CGO_ENABLED=0` | `runtime-go` — distroless `static` |
 | <img src="assets/icons/java.svg" width="28" alt="Java"> <img src="assets/icons/kotlin.svg" width="28" alt="Kotlin"> | `build-java` | 17 · **21** · 25 | <img src="assets/icons/maven.svg" width="14" alt=""> Maven 3.9 — Java and Kotlin | `runtime-java` — distroless `java<version>` |
@@ -97,7 +97,7 @@ Lambda packages keep the managed runtimes (`python3.12`, `nodejs22.x`, `java17`,
 
 ## The contract with the templates
 
-CI renders one web template per language from `actionplatform/templates` **for every version in `versions.json`** (the template's `_<language>_version` set to it), lays the `aws/lambda` overlay on it and runs `install build test lint package` inside the freshly built image — a template and its image cannot drift apart unnoticed. A runtime job then builds the app's container image from both images, starts it and calls `/health` — on amd64 for every version, and again on a native arm64 runner for each language's default. `ap-build` itself runs on Python 3.10 and newer, so it works inside every Python image.
+CI renders one web template per language from `actionplatform/templates` **for every version in `versions.json`** (the template's `_<language>_version` set to it), lays the `aws/lambda` overlay on it and runs `install build test lint package` inside the freshly built image — a template and its image cannot drift apart unnoticed. A runtime job then builds the app's container image from both images, starts it and calls `/health` — on amd64 for every version, and again on a native arm64 runner for each language's default. `ap-build` itself runs on Python 3.11 and newer, so it works inside every Python image.
 
 ## Releasing
 

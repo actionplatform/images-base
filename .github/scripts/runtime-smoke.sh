@@ -12,7 +12,10 @@ trap 'docker rm -f smoke-app >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 docker build -q -f "images/$language/Dockerfile" --build-arg "BASE=$build_base" -t "$image/build-$language:$version" . >/dev/null
 docker build -q -f "images/$language/runtime.Dockerfile" --build-arg "BASE=$runtime_base" -t "$image/runtime-$language:$version" . >/dev/null
 
-cookiecutter --no-input -o "$work" "$templates/$template" project_name=demo "_${language}_version=$version" >/dev/null
+template_version=$version
+[ "$language" = go ] && template_version=$version.0
+
+cookiecutter --no-input -o "$work" "$templates/$template" project_name=demo "_${language}_version=$template_version" >/dev/null
 cookiecutter --no-input -o "$work/overlay" "$templates/cloud/docker" project_name=demo "language=$language" type=web ci=github >/dev/null
 cp -R "$work/overlay/demo/." "$work/demo/"
 
