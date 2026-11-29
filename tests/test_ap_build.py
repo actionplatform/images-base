@@ -204,7 +204,9 @@ class PackageTest(unittest.TestCase):
 class PolyglotPackageTest(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name) / "app"
+        self.root.mkdir()
+        self.out = Path(self.tmp.name) / "out"
         self.addCleanup(self.tmp.cleanup)
         self.ran = []
         original = ap_build.sh
@@ -233,7 +235,7 @@ class PolyglotPackageTest(unittest.TestCase):
 
     def test_php_ships_the_app_vendor_and_a_php_binary_behind_bootstrap(self):
         self.php("composer.json")
-        out = self.root / "out"
+        out = self.out
 
         package(self.root, out)
 
@@ -250,9 +252,9 @@ class PolyglotPackageTest(unittest.TestCase):
     def test_laravel_runs_its_migrations_with_writable_paths_under_tmp(self):
         self.php("artisan")
 
-        package(self.root, self.root / "out")
+        package(self.root, self.out)
 
-        script = (self.root / "out" / "bootstrap").read_text()
+        script = (self.out / "bootstrap").read_text()
         self.assertIn("LARAVEL_STORAGE_PATH", script)
         self.assertIn("php artisan migrate --force", script)
 
@@ -264,9 +266,9 @@ class PolyglotPackageTest(unittest.TestCase):
         release.mkdir(parents=True)
         (release / "server").write_text("elf")
 
-        package(self.root, self.root / "out")
+        package(self.root, self.out)
 
-        self.assertEqual((self.root / "out" / "bootstrap").read_text(), "elf")
+        self.assertEqual((self.out / "bootstrap").read_text(), "elf")
         build = next(c for c in self.ran if "--release" in c)
         self.assertIn(f"--target {ap_build.RUST_TARGET[ap_build.ARCH]}", build)
         self.assertIn("--bin server", build)
@@ -285,12 +287,12 @@ class PolyglotPackageTest(unittest.TestCase):
             '<Project Sdk="Microsoft.NET.Sdk.Web" />'
         )
 
-        package(self.root, self.root / "out")
+        package(self.root, self.out)
 
         self.assertIn("App.csproj", self.ran[0])
         self.assertIn(f"-r {ap_build.DOTNET_RID[ap_build.ARCH]}", self.ran[0])
         self.assertIn("--self-contained true", self.ran[0])
-        self.assertIn("exec ./Api", (self.root / "out" / "bootstrap").read_text())
+        self.assertIn("exec ./Api", (self.out / "bootstrap").read_text())
 
     def test_csharp_with_two_web_projects_asks_for_one(self):
         (self.root / "platform.toml").write_text('[project]\nlanguage = "csharp"\n')
@@ -302,4 +304,4 @@ class PolyglotPackageTest(unittest.TestCase):
             )
 
         with self.assertRaises(SystemExit):
-            package(self.root, self.root / "out")
+            package(self.root, self.out)
