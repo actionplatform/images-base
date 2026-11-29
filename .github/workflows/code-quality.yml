@@ -29,14 +29,14 @@ jobs:
       - uses: actions/checkout@v5
       - id: runtime
         run: |
-          include=$(jq -c --argjson t '{"python":"projects/web/python/fastapi","node":"projects/web/node/fastify","go":"projects/web/go/gin","java":"projects/web/java/spring","ruby":"projects/web/ruby/sinatra"}' \
+          include=$(jq -c --argjson t '{"python":"projects/web/python/fastapi","node":"projects/web/node/fastify","go":"projects/web/go/gin","java":"projects/web/java/spring","ruby":"projects/web/ruby/sinatra","php":"projects/web/php/slim","rust":"projects/web/rust/axum","csharp":"projects/web/csharp/aspnet"}' \
             '[to_entries[] as $l | $l.value.versions | to_entries[] as $v
               | ({runner: "ubuntu-latest"}, (select($v.key == $l.value.default) | {runner: "ubuntu-24.04-arm"}))
               + {language: $l.key, version: $v.key, build: $v.value.build, runtime: $v.value.runtime, template: $t[$l.key]}]' versions.json)
           echo "include=$include" >> "$GITHUB_OUTPUT"
       - id: matrix
         run: |
-          include=$(jq -c --argjson t '{"python":"projects/web/python/fastapi","node":"projects/web/node/fastify","go":"projects/web/go/gin","java":"projects/web/java/spring","ruby":"projects/web/ruby/sinatra"}' \
+          include=$(jq -c --argjson t '{"python":"projects/web/python/fastapi","node":"projects/web/node/fastify","go":"projects/web/go/gin","java":"projects/web/java/spring","ruby":"projects/web/ruby/sinatra","php":"projects/web/php/slim","rust":"projects/web/rust/axum","csharp":"projects/web/csharp/aspnet"}' \
             '[to_entries[] as $l | $l.value.versions | to_entries[] as $v
               | {language: $l.key, version: $v.key, base: $v.value.build, template: $t[$l.key]}]' versions.json)
           echo "include=$include" >> "$GITHUB_OUTPUT"

@@ -37,7 +37,7 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(command(self.root, "build"), "npm run build")
 
     def test_every_language_answers_every_verb(self):
-        for language in ("python", "node", "go", "java", "kotlin", "ruby"):
+        for language in LANGUAGES:
             self.write(f'[project]\nlanguage = "{language}"\n')
 
             for verb in VERBS:
@@ -199,3 +199,109 @@ class PackageTest(unittest.TestCase):
         package(self.root, self.root / "out")
 
         self.assertEqual((self.root / "out" / "app.jar").read_text(), "app-1.0.jar")
+
+
+class PolyglotPackageTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "app"
+        self.root.mkdir()
+        self.out = Path(self.tmp.name) / "out"
+        self.addCleanup(self.tmp.cleanup)
+        self.ran = []
+        original = ap_build.sh
+        ap_build.sh = lambda command, cwd, env=None: self.ran.append(command)
+        self.addCleanup(setattr, ap_build, "sh", original)
+
+    def php(self, *files):
+        (self.root / "platform.toml").write_text('[project]\nlanguage = "php"\n')
+        (self.root / "public").mkdir()
+        (self.root / "public" / "index.php").write_text("<?php\n")
+        (self.root / "vendor").mkdir()
+        (self.root / "vendor" / "autoload.php").write_text("<?php\n")
+
+        for name in files:
+            (self.root / name).write_text("")
+
+        binary = self.root / "static-php"
+        binary.write_text("php")
+        for name, value in (
+            ("static_php", lambda arch: binary),
+            ("composer", lambda: "composer"),
+        ):
+            original = getattr(ap_build, name)
+            setattr(ap_build, name, value)
+            self.addCleanup(setattr, ap_build, name, original)
+
+    def test_php_ships_the_app_vendor_and_a_php_binary_behind_bootstrap(self):
+        self.php("composer.json")
+        out = self.out
+
+        package(self.root, out)
+
+        self.assertTrue((out / "app" / "public" / "index.php").exists())
+        self.assertTrue((out / "app" / "vendor" / "autoload.php").exists())
+        self.assertEqual((out / "bin" / "php").read_text(), "php")
+        script = (out / "bootstrap").read_text()
+        self.assertIn("exec php -S 0.0.0.0:${PORT:-8080} -t public", script)
+        self.assertIn("DATABASE_PATH", script)
+        self.assertNotIn("artisan", script)
+        self.assertTrue(os.access(out / "bootstrap", os.X_OK))
+        self.assertIn("--no-dev", self.ran[0])
+
+    def test_laravel_runs_its_migrations_with_writable_paths_under_tmp(self):
+        self.php("artisan")
+
+        package(self.root, self.out)
+
+        script = (self.out / "bootstrap").read_text()
+        self.assertIn("LARAVEL_STORAGE_PATH", script)
+        self.assertIn("php artisan migrate --force", script)
+
+    def test_rust_builds_the_one_binary_for_musl_as_bootstrap(self):
+        (self.root / "platform.toml").write_text(
+            '[project]\nlanguage = "rust"\n\n[build]\nbin = "server"\n'
+        )
+        release = self.root / "target" / ap_build.RUST_TARGET[ap_build.ARCH] / "release"
+        release.mkdir(parents=True)
+        (release / "server").write_text("elf")
+
+        package(self.root, self.out)
+
+        self.assertEqual((self.out / "bootstrap").read_text(), "elf")
+        build = next(c for c in self.ran if "--release" in c)
+        self.assertIn(f"--target {ap_build.RUST_TARGET[ap_build.ARCH]}", build)
+        self.assertIn("--bin server", build)
+
+    def test_csharp_publishes_the_web_project_self_contained(self):
+        (self.root / "platform.toml").write_text('[project]\nlanguage = "csharp"\n')
+        web = self.root / "src" / "App"
+        web.mkdir(parents=True)
+        (web / "App.csproj").write_text(
+            '<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup>'
+            "<AssemblyName>Api</AssemblyName></PropertyGroup></Project>"
+        )
+        tests = self.root / "tests" / "App.Tests"
+        tests.mkdir(parents=True)
+        (tests / "App.Tests.csproj").write_text(
+            '<Project Sdk="Microsoft.NET.Sdk.Web" />'
+        )
+
+        package(self.root, self.out)
+
+        self.assertIn("App.csproj", self.ran[0])
+        self.assertIn(f"-r {ap_build.DOTNET_RID[ap_build.ARCH]}", self.ran[0])
+        self.assertIn("--self-contained true", self.ran[0])
+        self.assertIn("exec ./Api", (self.out / "bootstrap").read_text())
+
+    def test_csharp_with_two_web_projects_asks_for_one(self):
+        (self.root / "platform.toml").write_text('[project]\nlanguage = "csharp"\n')
+
+        for name in ("A", "B"):
+            (self.root / name).mkdir()
+            (self.root / name / f"{name}.csproj").write_text(
+                '<Project Sdk="Microsoft.NET.Sdk.Web" />'
+            )
+
+        with self.assertRaises(SystemExit):
+            package(self.root, self.out)

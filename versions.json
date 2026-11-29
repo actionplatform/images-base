@@ -38,5 +38,23 @@
       "3.4": {"build": "ruby:3.4-slim-bookworm", "runtime": "ruby:3.4-slim-bookworm"},
       "4.0": {"build": "ruby:4.0-slim-bookworm", "runtime": "ruby:4.0-slim-bookworm"}
     }
+  },
+  "php": {
+    "default": "8.5",
+    "versions": {
+      "8.5": {"build": "php:8.5-cli-bookworm", "runtime": "debian:bookworm-slim"}
+    }
+  },
+  "rust": {
+    "default": "1.90",
+    "versions": {
+      "1.90": {"build": "rust:1.90-slim-bookworm", "runtime": "gcr.io/distroless/static-debian12"}
+    }
+  },
+  "csharp": {
+    "default": "10.0",
+    "versions": {
+      "10.0": {"build": "mcr.microsoft.com/dotnet/sdk:10.0", "runtime": "mcr.microsoft.com/dotnet/runtime-deps:10.0"}
+    }
   }
 }
