@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: lts/*
       - run: pip install -e ".[dev]" -r images/python/tools.txt cookiecutter
-      - run: pytest -q
+      - run: pytest -q tests
       - run: >-
           .github/scripts/windows-sam-build.ps1
           -Language ${{ matrix.language }}
