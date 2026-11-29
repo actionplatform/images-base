@@ -1,14 +1,31 @@
 <p align="center">
-  <img src="assets/icons/docker.svg" width="72" alt="">
+  <img src="https://raw.githubusercontent.com/actionplatform/action-platform/master/docs/assets/icon.svg" alt="Action Platform" width="120">
 </p>
 
 <h1 align="center">images-base</h1>
 
-<p align="center">Build and runtime base images for every language the <a href="https://github.com/actionplatform/templates">templates</a> produce — one entrypoint, six verbs, the same everywhere.</p>
+<p align="center">
+  <strong>Build and runtime base images for every language the templates produce — one entrypoint, six verbs, the same everywhere.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/actionplatform/images-base/releases"><img alt="release" src="https://img.shields.io/github/v/release/actionplatform/images-base?style=flat-square&logo=github&label=release&color=2ea44f"></a>
+  <a href="https://github.com/actionplatform/images-base/actions/workflows/code-quality.yml"><img alt="code quality" src="https://img.shields.io/github/actions/workflow/status/actionplatform/images-base/code-quality.yml?branch=master&style=flat-square&logo=githubactions&logoColor=white&label=code%20quality"></a>
+  <a href="https://github.com/actionplatform/images-base/pkgs/container/build-python"><img alt="registry" src="https://img.shields.io/badge/registry-ghcr.io-2496ed?style=flat-square&logo=docker&logoColor=white"></a>
+  <a href="https://github.com/actionplatform/images-base/blob/master/LICENSE"><img alt="license" src="https://img.shields.io/github/license/actionplatform/images-base?style=flat-square&color=2ea44f"></a>
+</p>
+
+---
+
+Every language you ship needs two images: one with the toolchain to build it, one slim runtime to run it. Written per project, they drift: a different `npm ci` here, a different `go build` flags there, a Lambda package built against the wrong Python. **images-base** is that pair for Python, Node, Go, Java/Kotlin and Ruby, with one entrypoint, `ap-build`, and six verbs that mean the same thing in every language. CI, a developer's machine and the platform's worker run the same commands.
+
+## Quickstart
 
 ```bash
 docker run --rm -v "$PWD:/w" ghcr.io/actionplatform/build-node install build test lint package
 ```
+
+Run it in a project with a `platform.toml`; what each verb runs comes from `[build]` there, or the language's convention (see [ap-build](#ap-build)).
 
 ## Images
 
@@ -87,7 +104,9 @@ CMD ["dist/server.js"]
 
 Lambda packages keep the managed runtimes (`python3.12`, `nodejs22.x`, `java17`, `provided.al2023`, `ruby3.3`); distroless is for containers.
 
-## Who uses it
+## How it fits in Action Platform
+
+The images are the build half of [Action Platform](https://github.com/actionplatform/action-platform): the same language versions the [templates](https://github.com/actionplatform/templates) pin, the same verbs the platform's worker and CI call.
 
 | Where | How |
 |---|---|
@@ -101,4 +120,12 @@ CI renders one web template per language from `actionplatform/templates` **for e
 
 ## Releasing
 
-`action-platform release` cuts `vX.Y.Z`; the tag publishes every image.
+`action-platform release` cuts `vX.Y.Z`; the tag publishes every image (`publish.yml` refuses anything but a `vX.Y.Z` tag).
+
+## Contributing
+
+Read [CONTRIBUTING.md](https://github.com/actionplatform/action-platform/blob/master/CONTRIBUTING.md) in the main repository first — git-flow branches, Conventional Commits, one pull request per change. Vulnerabilities go through [SECURITY.md](https://github.com/actionplatform/action-platform/blob/master/SECURITY.md), never through a public issue.
+
+## License
+
+[MIT](LICENSE).
