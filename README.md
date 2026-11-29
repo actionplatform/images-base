@@ -87,6 +87,18 @@ The contract every web project honours: **serve HTTP on `$PORT`**. That is what 
 
 A verb prints the line it runs and exits with its status; an empty line is a no-op. `pip install .` gives the same command on a machine without Docker.
 
+`sam-build` leaves `.aws-sam/build` the way `sam build` does — the function packaged by `package` under `.aws-sam/build/<Function>` (the one `build-<Function>` target of the Makefile) and `template.yaml` with its `CodeUri` pointing there — so `sam deploy` and `sam local` follow on a machine without `make`.
+
+### Windows
+
+`ap-build` runs on Windows (PowerShell, no `make`, no WSL): a line goes through `sh` when one is on PATH and through `cmd` otherwise, and the defaults work in both. `run.sh` and `bootstrap` are written with LF endings; `sam deploy` zips them as executable on any OS. On a machine, the deps of the target come from where they can: Python wheels for the Lambda platform, Go, Java, Kotlin and C# cross-build anywhere; a Node or Ruby dependency with native code, PHP without a local PHP, and Rust without `cargo-zigbuild` build in the language's build image instead (`docker run --rm -v "${PWD}:/w" ghcr.io/actionplatform/build-<lang> sam-build`). CI runs the tests and a `sam-build` of the Python and Node templates on `windows-latest` with neither `sh` nor `make` on PATH.
+
+```powershell
+pip install "ap-build @ git+https://github.com/actionplatform/images-base@v0.5.0"
+ap-build sam-build
+sam deploy
+```
+
 ## Runtime images
 
 A container-shipped app ends in the language's runtime image — two stages, the same shape for every language:
@@ -115,7 +127,7 @@ The images are the build half of [Action Platform](https://github.com/actionplat
 |---|---|
 | the platform's worker | `ap-build package` — the artefact `sam deploy` ships |
 | CI (`ci-github`, `ci-gitlab`, `ci-jenkins`) | `container: ghcr.io/actionplatform/build-<lang>` and `ap-build test lint` — one workflow shape for every language |
-| a developer's machine | `docker run … ap-build test`, or the toolchain already there and the same verbs |
+| a developer's machine | `docker run … ap-build test`, or the toolchain already there and the same verbs — `ap-build sam-build` where `sam build` has no `make` |
 
 ## The contract with the templates
 
