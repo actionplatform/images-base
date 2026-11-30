@@ -52,7 +52,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: lts/*
-      - run: pip install -e ".[dev]" -r images/python/tools.txt cookiecutter
+      - run: pip install -e ".[dev]" -r images/python/tools.txt cookiecutter cfn-lint
       - run: pytest -q tests
       - run: >-
           .github/scripts/windows-sam-build.ps1

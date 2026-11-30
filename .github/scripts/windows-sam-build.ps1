@@ -36,5 +36,6 @@ if (-not (Select-String -Path "$built/template.yaml" -Pattern '^\s+CodeUri: ApiF
 
 $start = if (Test-Path "$built/ApiFunction/run.sh") { 'run.sh' } else { 'bootstrap' }
 python "$PSScriptRoot/lambda_zip.py" "$built/ApiFunction" $start @Required
-sam validate --lint --region us-east-1 --template-file "$built/template.yaml"
+sam validate --region us-east-1 --template-file "$built/template.yaml"
+cfn-lint --regions us-east-1 -- "$built/template.yaml"
 Pop-Location
