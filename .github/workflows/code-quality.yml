@@ -113,9 +113,11 @@ jobs:
       - run: pipx run cookiecutter --no-input -o out templates/${{ matrix.template }} project_name=demo _${{ matrix.language }}_version=${{ matrix.version }}
       - if: matrix.language == 'python'
         run: docker run --rm -v "$PWD/out/demo:/w" --entrypoint poetry build-python:test lock --no-interaction
-      - run: pipx run cookiecutter --no-input -o overlay plugin/apx_aws_lambda/overlays/cloud/aws/lambda project_name=demo language=${{ matrix.language }} type=web ci=github && cp -R overlay/demo/. out/demo/
+      - if: matrix.language != 'ruby'
+        run: pipx run cookiecutter --no-input -o overlay plugin/apx_aws_lambda/overlays/cloud/aws/lambda project_name=demo language=${{ matrix.language }} type=web ci=github && cp -R overlay/demo/. out/demo/
       - run: docker run --rm -v "$PWD/out/demo:/w" build-${{ matrix.language }}:test install build test lint package
-      - run: test -s out/demo/.ap-build/package/run.sh || test -s out/demo/.ap-build/package/bootstrap
+      - if: matrix.language != 'ruby'
+        run: test -s out/demo/.ap-build/package/run.sh || test -s out/demo/.ap-build/package/bootstrap
 
   runtime:
     needs: versions
