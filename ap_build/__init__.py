@@ -369,7 +369,21 @@ def package_python(root: Path, artifacts: Path) -> None:
     write_start(root, artifacts)
 
 
+def native_arch(language: str) -> None:
+    """A language whose dependencies compile native code packages for this machine's arch, which `AP_ARCH` cannot change."""
+    wanted = os.environ.get("AP_ARCH") or HOST_ARCH
+
+    if wanted != HOST_ARCH:
+        raise SystemExit(
+            f"ap-build package: {language} dependencies with native code build for this {HOST_ARCH} machine, not AP_ARCH={wanted}: "
+            f"deploy the function as {HOST_ARCH}, or package on a {wanted} machine"
+        )
+
+    print(f"ap-build package: {language} for {HOST_ARCH}", flush=True)
+
+
 def package_node(root: Path, artifacts: Path) -> None:
+    native_arch("node")
     sh(command(root, "install"), root)
     sh(command(root, "build"), root)
     sh("npm prune --omit=dev --no-audit --no-fund", root)
@@ -423,6 +437,7 @@ def package_jvm(root: Path, artifacts: Path) -> None:
 
 
 def package_ruby(root: Path, artifacts: Path) -> None:
+    native_arch("ruby")
     env = {
         "BUNDLE_PATH": "vendor/bundle",
         "BUNDLE_WITHOUT": "development:test",
