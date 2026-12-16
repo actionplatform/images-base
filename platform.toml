@@ -11,3 +11,15 @@ repo = "actionplatform/images-base"
 [release]
 strategy = "semver"
 changelog = "conventional"
+
+[[deploy.targets]]
+name = "ghcr"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/build-python"
+
+[[scopes]]
+name = "prod"
+kind = "library"
+criticality = "high"
