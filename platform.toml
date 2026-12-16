@@ -13,11 +13,116 @@ strategy = "semver"
 changelog = "conventional"
 
 [[deploy.targets]]
-name = "ghcr"
+name = "build-csharp"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/build-csharp"
+
+[[deploy.targets]]
+name = "build-go"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/build-go"
+
+[[deploy.targets]]
+name = "build-java"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/build-java"
+
+[[deploy.targets]]
+name = "build-node"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/build-node"
+
+[[deploy.targets]]
+name = "build-php"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/build-php"
+
+[[deploy.targets]]
+name = "build-python"
 kind = "docker"
 run_by = "github_actions"
 workflow = "publish.yml"
 image = "ghcr.io/actionplatform/build-python"
+
+[[deploy.targets]]
+name = "build-ruby"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/build-ruby"
+
+[[deploy.targets]]
+name = "build-rust"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/build-rust"
+
+[[deploy.targets]]
+name = "runtime-csharp"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/runtime-csharp"
+
+[[deploy.targets]]
+name = "runtime-go"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/runtime-go"
+
+[[deploy.targets]]
+name = "runtime-java"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/runtime-java"
+
+[[deploy.targets]]
+name = "runtime-node"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/runtime-node"
+
+[[deploy.targets]]
+name = "runtime-php"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/runtime-php"
+
+[[deploy.targets]]
+name = "runtime-python"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/runtime-python"
+
+[[deploy.targets]]
+name = "runtime-ruby"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/runtime-ruby"
+
+[[deploy.targets]]
+name = "runtime-rust"
+kind = "docker"
+run_by = "github_actions"
+workflow = "publish.yml"
+image = "ghcr.io/actionplatform/runtime-rust"
 
 [[scopes]]
 name = "prod"
