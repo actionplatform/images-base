@@ -125,6 +125,6 @@ workflow = "publish.yml"
 image = "ghcr.io/actionplatform/runtime-rust"
 
 [[scopes]]
-name = "prod"
+name = "library-production"
 kind = "library"
-criticality = "high"
+criticality = "medium"
