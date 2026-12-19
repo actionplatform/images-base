@@ -165,6 +165,9 @@ class PackageTest(unittest.TestCase):
         original = ap_build.sh
         ap_build.sh = record
         self.addCleanup(setattr, ap_build, "sh", original)
+        installer = ap_build.install
+        ap_build.install = record
+        self.addCleanup(setattr, ap_build, "install", installer)
 
         package(self.root, self.root / "out")
 
@@ -179,6 +182,9 @@ class PackageTest(unittest.TestCase):
         original = ap_build.sh
         ap_build.sh = lambda command, cwd, env=None: None
         self.addCleanup(setattr, ap_build, "sh", original)
+        installer = ap_build.install
+        ap_build.install = lambda command, cwd: None
+        self.addCleanup(setattr, ap_build, "install", installer)
 
         with self.assertRaises(SystemExit):
             package(self.root, self.root / "out")
@@ -357,6 +363,85 @@ class PolyglotPackageTest(unittest.TestCase):
 
         with self.assertRaises(SystemExit):
             package(self.root, self.out)
+
+
+STUB_POETRY = (
+    "#!/bin/sh\n"
+    'while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
+    '[ -n "$out" ] && echo "no-such-package-zz==9.9.9" > "$out"\n'
+    "exit 0\n"
+)
+
+
+@unittest.skipIf(sys.platform == "win32", "needs a POSIX sh")
+class FailingInstallTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "app"
+        bin_dir = Path(self.tmp.name) / "bin"
+        self.root.mkdir()
+        bin_dir.mkdir()
+        poetry = bin_dir / "poetry"
+        poetry.write_text(STUB_POETRY)
+        poetry.chmod(0o755)
+        (self.root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
+        (self.root / "pyproject.toml").write_text(
+            '[tool.poetry]\nname = "app"\npackage-mode = false\n'
+        )
+        self.vars = {
+            **os.environ,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+            "PIP_NO_INDEX": "1",
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        }
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, "-m", "ap_build", *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            env=self.vars,
+            check=False,
+        )
+
+    def test_package_fails_with_the_pip_error(self):
+        result = self.run_cli("package")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("the dependency install failed", result.stderr)
+        self.assertIn("No matching distribution found", result.stderr)
+
+    def test_sam_build_fails_with_the_pip_error(self):
+        (self.root / "Makefile").write_text("build-ApiFunction:\n\ttrue\n")
+        (self.root / "template.yaml").write_text(
+            "Resources:\n  ApiFunction:\n    Properties:\n      CodeUri: .\n"
+        )
+
+        result = self.run_cli("sam-build")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No matching distribution found", result.stderr)
+
+    @unittest.skipUnless(shutil.which("make"), "needs make")
+    def test_the_makefile_recipe_fails_when_pip_fails(self):
+        (self.root / "Makefile").write_text(
+            f'build-ApiFunction:\n\tAP_ARTIFACTS="$(ARTIFACTS_DIR)" "{sys.executable}" -m ap_build package\n'
+        )
+
+        result = subprocess.run(
+            ["make", "build-ApiFunction", f"ARTIFACTS_DIR={self.root / 'out'}"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            env=self.vars,
+            check=False,
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No matching distribution found", result.stderr)
 
 
 class ShellTest(unittest.TestCase):

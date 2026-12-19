@@ -20,6 +20,7 @@ import sys
 import tarfile
 import tomllib
 import urllib.request
+from collections import deque
 from pathlib import Path
 
 VERBS = ("install", "build", "test", "lint", "package", "start")
@@ -32,6 +33,7 @@ GO_ARCH = {"arm64": "arm64", "x86_64": "amd64"}
 PY_VERSION = (
     os.environ.get("AP_PYTHON") or f"{sys.version_info.major}.{sys.version_info.minor}"
 )
+INSTALL_TAIL = 15
 GO_MAIN = "./cmd/server"
 RUST_TARGET = {
     "arm64": "aarch64-unknown-linux-musl",
@@ -167,17 +169,48 @@ def command(root: Path, verb: str) -> str:
     return DEFAULTS[language][verb]
 
 
-def shell(line: str, root: Path, env: dict[str, str] | None = None) -> int:
+def shell(
+    line: str,
+    root: Path,
+    env: dict[str, str] | None = None,
+    tail: deque[str] | None = None,
+) -> int:
     environment = {**os.environ, **(env or {})}
+    native = not shutil.which("sh")
 
-    if shutil.which("sh"):
+    if tail is None:
+        if native:
+            return subprocess.run(
+                line, shell=True, cwd=root, env=environment, check=False
+            ).returncode
+
         return subprocess.run(
             ["sh", "-c", line], cwd=root, env=environment, check=False
         ).returncode
 
-    return subprocess.run(
-        line, shell=True, cwd=root, env=environment, check=False
-    ).returncode
+    process = subprocess.Popen(
+        line if native else ["sh", "-c", line],
+        shell=native,
+        cwd=root,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        bufsize=1,
+    )
+
+    assert process.stdout is not None
+
+    for output in process.stdout:
+        print(output, end="", flush=True)
+
+        if output.strip() and not output.startswith("[notice]"):
+            tail.append(output.rstrip())
+
+    process.stdout.close()
+
+    return process.wait()
 
 
 def sh(line: str, root: Path, env: dict[str, str] | None = None) -> None:
@@ -186,6 +219,19 @@ def sh(line: str, root: Path, env: dict[str, str] | None = None) -> None:
 
     if code != 0:
         raise SystemExit(code)
+
+
+def install(line: str, root: Path) -> None:
+    """Run a dependency install; a failure stops the build and ends with the installer's own error lines."""
+    print(f"$ {line}", flush=True)
+    tail: deque[str] = deque(maxlen=INSTALL_TAIL)
+    code = shell(line, root, tail=tail)
+
+    if code != 0:
+        raise SystemExit(
+            f"ap-build package: the dependency install failed (exit {code}):\n"
+            + "\n".join(tail)
+        )
 
 
 def copy_tree(source: Path, target: Path) -> None:
@@ -351,7 +397,7 @@ def package_python(root: Path, artifacts: Path) -> None:
         f'poetry export --no-interaction --only main --without-hashes -f requirements.txt -o "{requirements}"',
         root,
     )
-    sh(f'{pip} -r "{requirements}"', root)
+    install(f'{pip} -r "{requirements}"', root)
 
     if poetry.get("package-mode", True):
         dist = root / ".ap-build" / "dist"
@@ -362,7 +408,7 @@ def package_python(root: Path, artifacts: Path) -> None:
         if not wheels:
             raise SystemExit(f"ap-build package: poetry build left no wheel in {dist}")
 
-        sh(f"{pip} --no-deps {wheels}", root)
+        install(f"{pip} --no-deps {wheels}", root)
     else:
         copy_sources(root, artifacts, {"pyproject.toml", "poetry.lock"})
 
