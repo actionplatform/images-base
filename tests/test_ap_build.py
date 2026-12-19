@@ -157,6 +157,9 @@ class PackageTest(unittest.TestCase):
         def record(command, cwd, env=None):
             ran.append(command)
 
+            if command.startswith("poetry export"):
+                (self.root / ".ap-build" / "requirements.txt").write_text("")
+
             if command.startswith("poetry build"):
                 dist = self.root / ".ap-build" / "dist"
                 dist.mkdir(parents=True, exist_ok=True)
@@ -180,7 +183,9 @@ class PackageTest(unittest.TestCase):
         (self.root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
         (self.root / "pyproject.toml").write_text('[tool.poetry]\nname = "app"\n')
         original = ap_build.sh
-        ap_build.sh = lambda command, cwd, env=None: None
+        ap_build.sh = lambda command, cwd, env=None: (
+            self.root / ".ap-build" / "requirements.txt"
+        ).write_text("")
         self.addCleanup(setattr, ap_build, "sh", original)
         installer = ap_build.install
         ap_build.install = lambda command, cwd: None
@@ -442,6 +447,62 @@ class FailingInstallTest(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("No matching distribution found", result.stderr)
+
+
+class TargetRequirementsTest(unittest.TestCase):
+    def setUp(self):
+        for name, value in (("PY_VERSION", "3.14"), ("ARCH", "arm64")):
+            original = getattr(ap_build, name)
+            setattr(ap_build, name, value)
+            self.addCleanup(setattr, ap_build, name, original)
+
+    def test_markers_are_judged_for_the_target_not_the_build_host(self):
+        exported = (
+            'fastapi==0.1 ; python_version >= "3.13" and python_version < "4.0"\n'
+            'old==1.0 ; python_version < "3.9"\n'
+            'colorama==0.4 ; sys_platform == "win32"\n'
+            'uvloop==0.2 ; sys_platform != "win32"\n'
+            "plain==2.0\n"
+        )
+
+        self.assertEqual(
+            ap_build.for_target(exported),
+            "fastapi==0.1\nuvloop==0.2\nplain==2.0\n",
+        )
+
+    def test_the_machine_of_the_target_decides_its_markers(self):
+        line = 'only-arm==1 ; platform_machine == "aarch64"\n'
+
+        self.assertEqual(ap_build.for_target(line), "only-arm==1\n")
+
+        ap_build.ARCH = "x86_64"
+
+        self.assertEqual(ap_build.for_target(line), "\n")
+
+    def test_pip_gets_the_requirements_without_markers(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
+            (root / "pyproject.toml").write_text(
+                '[tool.poetry]\nname = "app"\npackage-mode = false\n'
+            )
+            seen = []
+
+            def export(command, cwd, env=None):
+                requirements = root / ".ap-build" / "requirements.txt"
+                requirements.write_text('uvicorn==0.34 ; python_version >= "3.13"\n')
+
+            def install(command, cwd):
+                seen.append((root / ".ap-build" / "requirements.txt").read_text())
+
+            originals = ap_build.sh, ap_build.install
+            ap_build.sh, ap_build.install = export, install
+            self.addCleanup(setattr, ap_build, "sh", originals[0])
+            self.addCleanup(setattr, ap_build, "install", originals[1])
+
+            ap_build.package_python(root, root / "out")
+
+            self.assertEqual(seen, ["uvicorn==0.34\n"])
 
 
 class ShellTest(unittest.TestCase):

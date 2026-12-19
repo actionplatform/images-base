@@ -23,12 +23,15 @@ import urllib.request
 from collections import deque
 from pathlib import Path
 
+from packaging.markers import Marker
+
 VERBS = ("install", "build", "test", "lint", "package", "start")
 SAM_BUILD = "sam-build"
 LANGUAGES = ("python", "node", "go", "java", "kotlin", "ruby", "php", "rust", "csharp")
 
 ARCH = os.environ.get("AP_ARCH", "arm64")
 PY_PLATFORM = {"arm64": "manylinux2014_aarch64", "x86_64": "manylinux2014_x86_64"}
+PY_MACHINE = {"arm64": "aarch64", "x86_64": "x86_64"}
 GO_ARCH = {"arm64": "arm64", "x86_64": "amd64"}
 PY_VERSION = (
     os.environ.get("AP_PYTHON") or f"{sys.version_info.major}.{sys.version_info.minor}"
@@ -383,6 +386,42 @@ def copy_sources(root: Path, artifacts: Path, extra: set[str] | None = None) -> 
         copy_tree(item, artifacts / item.name)
 
 
+def target_environment() -> dict[str, str]:
+    return {
+        "implementation_name": "cpython",
+        "implementation_version": f"{PY_VERSION}.0",
+        "os_name": "posix",
+        "platform_machine": PY_MACHINE[ARCH],
+        "platform_python_implementation": "CPython",
+        "platform_release": "",
+        "platform_system": "Linux",
+        "platform_version": "",
+        "python_full_version": f"{PY_VERSION}.0",
+        "python_version": PY_VERSION,
+        "sys_platform": "linux",
+        "extra": "",
+    }
+
+
+def for_target(requirements: str) -> str:
+    """The requirements that apply to the Lambda target, markers evaluated for it and removed: pip judges them against the build host's Python and skips every line a newer target needs."""
+    environment = target_environment()
+    kept: list[str] = []
+
+    for line in requirements.splitlines():
+        requirement, _, marker = line.partition(";")
+
+        if not requirement.strip() or requirement.lstrip().startswith("#"):
+            continue
+
+        if marker.strip() and not Marker(marker.strip()).evaluate(environment):
+            continue
+
+        kept.append(requirement.strip())
+
+    return "\n".join(kept) + "\n"
+
+
 def package_python(root: Path, artifacts: Path) -> None:
     pip = (
         f'python -m pip install --quiet --upgrade --target "{artifacts}" '
@@ -396,6 +435,9 @@ def package_python(root: Path, artifacts: Path) -> None:
     sh(
         f'poetry export --no-interaction --only main --without-hashes -f requirements.txt -o "{requirements}"',
         root,
+    )
+    requirements.write_text(
+        for_target(requirements.read_text(encoding="utf-8")), encoding="utf-8"
     )
     install(f'{pip} -r "{requirements}"', root)
 

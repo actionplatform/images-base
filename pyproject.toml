@@ -5,6 +5,7 @@ description = "The entrypoint of the Action Platform build images: install, buil
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
+dependencies = ["packaging>=23"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
