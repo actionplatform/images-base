@@ -499,10 +499,79 @@ class TargetRequirementsTest(unittest.TestCase):
             ap_build.sh, ap_build.install = export, install
             self.addCleanup(setattr, ap_build, "sh", originals[0])
             self.addCleanup(setattr, ap_build, "install", originals[1])
+            verifier = ap_build.verify_python
+            ap_build.verify_python = lambda artifacts, requirements: None
+            self.addCleanup(setattr, ap_build, "verify_python", verifier)
 
             ap_build.package_python(root, root / "out")
 
             self.assertEqual(seen, ["uvicorn==0.34\n"])
+
+
+class VerifyPythonTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name)
+
+    def install(self, dist: str, size: int = 40 * 1024) -> None:
+        folder = self.out / f"{dist}.dist-info"
+        folder.mkdir()
+        (self.out / f"{dist.split('-', maxsplit=1)[0]}.py").write_bytes(b"x" * size)
+
+    def test_a_package_with_every_requirement_passes(self):
+        self.install("fastapi-0.1")
+        self.install("pydantic_core-2.0")
+
+        ap_build.verify_python(self.out, "fastapi==0.1\npydantic-core==2.0\n")
+
+    def test_a_package_without_its_dependencies_fails_naming_them(self):
+        (self.out / "app.py").write_text("print()")
+
+        with self.assertRaises(SystemExit) as caught:
+            ap_build.verify_python(self.out, "uvicorn[standard]==0.3\nfastapi==0.1\n")
+
+        self.assertIn("missing: uvicorn, fastapi", str(caught.exception))
+
+    def test_one_missing_requirement_fails(self):
+        self.install("fastapi-0.1")
+
+        with self.assertRaises(SystemExit) as caught:
+            ap_build.verify_python(self.out, "fastapi==0.1\nuvicorn==0.3\n")
+
+        self.assertIn("missing: uvicorn", str(caught.exception))
+
+    def test_a_package_too_small_for_its_requirements_fails(self):
+        self.install("fastapi-0.1", size=10)
+
+        with self.assertRaises(SystemExit) as caught:
+            ap_build.verify_python(self.out, "fastapi==0.1\n")
+
+        self.assertIn("bytes", str(caught.exception))
+
+    def test_no_requirements_means_nothing_to_verify(self):
+        ap_build.verify_python(self.out, "")
+
+    def test_a_build_whose_install_left_nothing_stops_before_the_start_script(self):
+        root = self.out / "app"
+        root.mkdir()
+        (root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
+        (root / "pyproject.toml").write_text(
+            '[tool.poetry]\nname = "app"\npackage-mode = false\n'
+        )
+
+        def export(command, cwd, env=None):
+            (root / ".ap-build" / "requirements.txt").write_text("uvicorn==0.34\n")
+
+        originals = ap_build.sh, ap_build.install
+        ap_build.sh, ap_build.install = export, lambda command, cwd: None
+        self.addCleanup(setattr, ap_build, "sh", originals[0])
+        self.addCleanup(setattr, ap_build, "install", originals[1])
+
+        with self.assertRaises(SystemExit):
+            ap_build.package_python(root, root / "out")
+
+        self.assertFalse((root / "out" / "run.sh").exists())
 
 
 class ShellTest(unittest.TestCase):
