@@ -30,7 +30,10 @@ SAM_BUILD = "sam-build"
 LANGUAGES = ("python", "node", "go", "java", "kotlin", "ruby", "php", "rust", "csharp")
 
 ARCH = os.environ.get("AP_ARCH", "arm64")
-PY_PLATFORM = {"arm64": "manylinux2014_aarch64", "x86_64": "manylinux2014_x86_64"}
+PY_PLATFORM = {
+    "arm64": ("manylinux_2_28_aarch64", "manylinux2014_aarch64"),
+    "x86_64": ("manylinux_2_28_x86_64", "manylinux2014_x86_64"),
+}
 PY_MACHINE = {"arm64": "aarch64", "x86_64": "x86_64"}
 GO_ARCH = {"arm64": "arm64", "x86_64": "amd64"}
 PY_VERSION = (
@@ -388,6 +391,10 @@ def copy_sources(root: Path, artifacts: Path, extra: set[str] | None = None) -> 
         copy_tree(item, artifacts / item.name)
 
 
+def pip_platforms() -> str:
+    return " ".join(f"--platform {tag}" for tag in PY_PLATFORM[ARCH])
+
+
 def target_environment() -> dict[str, str]:
     return {
         "implementation_name": "cpython",
@@ -464,7 +471,7 @@ def verify_python(artifacts: Path, requirements: str) -> None:
 def package_python(root: Path, artifacts: Path) -> None:
     pip = (
         f'python -m pip install --quiet --upgrade --target "{artifacts}" '
-        f"--platform {PY_PLATFORM[ARCH]} --python-version {PY_VERSION} "
+        f"{pip_platforms()} --python-version {PY_VERSION} "
         f"--implementation cp --only-binary=:all:"
     )
     poetry = (manifest_of(root, "pyproject.toml").get("tool") or {}).get("poetry") or {}
