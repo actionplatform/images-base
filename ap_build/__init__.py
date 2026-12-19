@@ -37,6 +37,8 @@ PY_VERSION = (
     os.environ.get("AP_PYTHON") or f"{sys.version_info.major}.{sys.version_info.minor}"
 )
 INSTALL_TAIL = 15
+MIN_BYTES_PER_REQUIREMENT = 16 * 1024
+REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 GO_MAIN = "./cmd/server"
 RUST_TARGET = {
     "arm64": "aarch64-unknown-linux-musl",
@@ -422,6 +424,43 @@ def for_target(requirements: str) -> str:
     return "\n".join(kept) + "\n"
 
 
+def normalized(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def required_names(requirements: str) -> list[str]:
+    found = (REQUIREMENT_NAME.match(line.strip()) for line in requirements.splitlines())
+
+    return [normalized(match.group()) for match in found if match]
+
+
+def tree_bytes(folder: Path) -> int:
+    return sum(item.stat().st_size for item in folder.rglob("*") if item.is_file())
+
+
+def verify_python(artifacts: Path, requirements: str) -> None:
+    """Stop a package that cannot run: a requirement with no installed distribution, or a size no real install of that many requirements reaches."""
+    names = required_names(requirements)
+
+    if not names:
+        return
+
+    installed = {
+        normalized(item.name.removesuffix(".dist-info").rsplit("-", 1)[0])
+        for item in artifacts.glob("*.dist-info")
+    }
+    missing = [name for name in names if name not in installed]
+    size = tree_bytes(artifacts)
+    smallest = MIN_BYTES_PER_REQUIREMENT * len(names)
+
+    if missing or size < smallest:
+        raise SystemExit(
+            f"ap-build package: the package is {size} bytes (at least {smallest} expected) "
+            f"and has {len(names) - len(missing)} of {len(names)} requirements installed"
+            + (f"; missing: {', '.join(missing)}" if missing else "")
+        )
+
+
 def package_python(root: Path, artifacts: Path) -> None:
     pip = (
         f'python -m pip install --quiet --upgrade --target "{artifacts}" '
@@ -436,9 +475,8 @@ def package_python(root: Path, artifacts: Path) -> None:
         f'poetry export --no-interaction --only main --without-hashes -f requirements.txt -o "{requirements}"',
         root,
     )
-    requirements.write_text(
-        for_target(requirements.read_text(encoding="utf-8")), encoding="utf-8"
-    )
+    wanted = for_target(requirements.read_text(encoding="utf-8"))
+    requirements.write_text(wanted, encoding="utf-8")
     install(f'{pip} -r "{requirements}"', root)
 
     if poetry.get("package-mode", True):
@@ -454,6 +492,7 @@ def package_python(root: Path, artifacts: Path) -> None:
     else:
         copy_sources(root, artifacts, {"pyproject.toml", "poetry.lock"})
 
+    verify_python(artifacts, wanted)
     write_start(root, artifacts)
 
 
