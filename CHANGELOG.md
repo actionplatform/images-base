@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.6.0 — 2026-12-19
+
+### Features
+- resolve manylinux_2_28 wheels besides manylinux2014 (#79) (#84)
+- fail a Python package that lacks its dependencies (#78) (#83)
+
+### Bug Fixes
+- judge the lock's markers for the Lambda target, not the build host (#81) (#82)
+- stop the package on a failed dependency install with pip's error (#77) (#80)
+- align the platform.toml scope with the hosted platform (#73) (#74)
+
+### Docs
+- **agents:** forbid AI references (#66) (#67)
+
+### CI
+- fetch the aws/lambda overlay from apx-aws (#68) (#69)
+- skip the aws/lambda overlay for ruby templates (#62) (#63)
+
+### Chores
+- **platform:** declare a docker target per published image (#75) (#76)
+- **platform:** declare scopes and the deploy target (#71)
+
 ## v0.5.0 — 2026-11-29
 
 ### Features
