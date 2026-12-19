@@ -176,6 +176,8 @@ class PackageTest(unittest.TestCase):
 
         export = next(i for i, c in enumerate(ran) if c.startswith("poetry export"))
         wheel = next(i for i, c in enumerate(ran) if c.endswith('-none-any.whl"'))
+        self.assertIn("--platform manylinux_2_28_aarch64", ran[wheel])
+        self.assertIn("--platform manylinux2014_aarch64", ran[wheel])
         self.assertLess(export, wheel)
         self.assertIn("--no-deps", ran[wheel])
 
@@ -572,6 +574,26 @@ class VerifyPythonTest(unittest.TestCase):
             ap_build.package_python(root, root / "out")
 
         self.assertFalse((root / "out" / "run.sh").exists())
+
+
+class PipPlatformsTest(unittest.TestCase):
+    def test_arm64_resolves_manylinux_2_28_and_2014(self):
+        ap_build.ARCH = "arm64"
+        self.addCleanup(setattr, ap_build, "ARCH", "arm64")
+
+        self.assertEqual(
+            ap_build.pip_platforms(),
+            "--platform manylinux_2_28_aarch64 --platform manylinux2014_aarch64",
+        )
+
+    def test_x86_64_resolves_the_same_two_generations(self):
+        ap_build.ARCH = "x86_64"
+        self.addCleanup(setattr, ap_build, "ARCH", "arm64")
+
+        self.assertEqual(
+            ap_build.pip_platforms(),
+            "--platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64",
+        )
 
 
 class ShellTest(unittest.TestCase):
