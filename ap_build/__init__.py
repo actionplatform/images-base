@@ -1,6 +1,6 @@
 """ap-build: one verb per step — install, build, test, lint, package, start — the same in every language.
 
-What a verb runs comes from `[build]` in the project's platform.toml; when the project says nothing, the language's convention (read from `[project] language`) does.
+What a verb runs comes from `[build]` in the project's platform.toml, else from `AP_BUILD_<VERB>`; with neither, the language's convention (read from `[project] language`, else `AP_LANGUAGE`) does.
 
 `package` produces what a Lambda Web Adapter function runs: the app and its dependencies under `AP_ARTIFACTS`, plus `run.sh` (managed runtimes) with the start command baked in — or `bootstrap` (Go, PHP, Rust, C#: provided.al2023). `start` runs the command that serves HTTP on `$PORT`. `sam-build` leaves what `sam build` would, packaged the same way, on a machine without make.
 
@@ -145,7 +145,8 @@ def manifest(root: Path) -> dict:
 
 
 def language_of(root: Path) -> str:
-    language = (manifest(root).get("project") or {}).get("language", "")
+    project = manifest(root).get("project") or {}
+    language = project.get("language") or os.environ.get("AP_LANGUAGE", "")
 
     if language not in LANGUAGES:
         raise SystemExit(
@@ -155,12 +156,22 @@ def language_of(root: Path) -> str:
     return language
 
 
-def command(root: Path, verb: str) -> str:
-    """The shell line for `verb`: the project's own under [build], else the language's default. `package` has no default line — it is assembled here."""
+def build_line(root: Path, verb: str) -> str | None:
+    """The project's line for `verb`: [build] in platform.toml, else `AP_BUILD_<VERB>`."""
     own = (manifest(root).get("build") or {}).get(verb)
 
+    if own is None:
+        own = os.environ.get(f"AP_BUILD_{verb.upper()}")
+
+    return None if own is None else str(own)
+
+
+def command(root: Path, verb: str) -> str:
+    """The shell line for `verb`: the project's own under [build], else the language's default. `package` has no default line — it is assembled here."""
+    own = build_line(root, verb)
+
     if own is not None:
-        return str(own)
+        return own
 
     if verb == "package":
         return ""
@@ -342,11 +353,11 @@ def composer() -> str:
 
 def package(root: Path, artifacts: Path) -> None:
     """The app, its dependencies and its start script under `artifacts`, shaped for the Lambda Web Adapter."""
-    own = (manifest(root).get("build") or {}).get("package")
+    own = build_line(root, "package")
     artifacts.mkdir(parents=True, exist_ok=True)
 
     if own:
-        sh(str(own), root, {"AP_ARTIFACTS": str(artifacts)})
+        sh(own, root, {"AP_ARTIFACTS": str(artifacts)})
         write_start(root, artifacts)
 
         return
