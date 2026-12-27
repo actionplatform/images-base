@@ -46,9 +46,10 @@
     }
   },
   "rust": {
-    "default": "1.90",
+    "default": "1.100",
     "versions": {
-      "1.90": {"build": "rust:1.90-slim-bookworm", "runtime": "gcr.io/distroless/static-debian12"}
+      "1.90": {"build": "rust:1.90-slim-bookworm", "runtime": "gcr.io/distroless/static-debian12"},
+      "1.100": {"build": "rust:1.100-slim-bookworm", "runtime": "gcr.io/distroless/static-debian12"}
     }
   },
   "csharp": {

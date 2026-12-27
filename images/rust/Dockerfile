@@ -1,4 +1,4 @@
-ARG BASE=rust:1.90-slim-bookworm
+ARG BASE=rust:1.100-slim-bookworm
 FROM python:3.12-slim AS apbuild
 COPY pyproject.toml README.md LICENSE /src/
 COPY ap_build /src/ap_build
