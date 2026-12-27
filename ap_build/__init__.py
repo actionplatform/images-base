@@ -1,6 +1,6 @@
 """ap-build: one verb per step — install, build, test, lint, package, start — the same in every language.
 
-What a verb runs comes from `[build]` in the project's platform.toml, else from `AP_<VERB>`; with neither, the language's convention (read from `[project] language`, else `AP_LANGUAGE`) does.
+What a verb runs comes from `[build]` in the project's platform.toml, else from `AP_BUILD_<VERB>`; with neither, the language's convention (read from `[project] language`, else `AP_LANGUAGE`) does.
 
 `package` produces what a Lambda Web Adapter function runs: the app and its dependencies under `AP_ARTIFACTS`, plus `run.sh` (managed runtimes) with the start command baked in — or `bootstrap` (Go, PHP, Rust, C#: provided.al2023). `start` runs the command that serves HTTP on `$PORT`. `sam-build` leaves what `sam build` would, packaged the same way, on a machine without make.
 
@@ -157,11 +157,11 @@ def language_of(root: Path) -> str:
 
 
 def build_line(root: Path, verb: str) -> str | None:
-    """The project's line for `verb`: [build] in platform.toml, else `AP_<VERB>`."""
+    """The project's line for `verb`: [build] in platform.toml, else `AP_BUILD_<VERB>`."""
     own = (manifest(root).get("build") or {}).get(verb)
 
     if own is None:
-        own = os.environ.get(f"AP_{verb.upper()}")
+        own = os.environ.get(f"AP_BUILD_{verb.upper()}")
 
     return None if own is None else str(own)
 

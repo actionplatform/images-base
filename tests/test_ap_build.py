@@ -38,7 +38,7 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(command(self.root, "build"), "npm run build")
 
     def test_the_environment_stands_in_for_a_missing_file(self):
-        values = {"AP_LANGUAGE": "node", "AP_START": "node server.js"}
+        values = {"AP_LANGUAGE": "node", "AP_BUILD_START": "node server.js"}
 
         with mock.patch.dict(os.environ, values):
             self.assertEqual(command(self.root, "start"), "node server.js")
@@ -46,7 +46,7 @@ class CommandTest(unittest.TestCase):
 
     def test_the_file_wins_over_the_environment(self):
         self.write('[project]\nlanguage = "node"\n\n[build]\ntest = "vitest run"\n')
-        values = {"AP_LANGUAGE": "go", "AP_TEST": "exit 1"}
+        values = {"AP_LANGUAGE": "go", "AP_BUILD_TEST": "exit 1"}
 
         with mock.patch.dict(os.environ, values):
             self.assertEqual(command(self.root, "test"), "vitest run")
