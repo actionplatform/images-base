@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.7.0 — 2026-12-27
+
+### Features
+- **images:** add rust 1.100 build and runtime images (#86) (#87)
+
 ## v0.6.0 — 2026-12-19
 
 ### Features
