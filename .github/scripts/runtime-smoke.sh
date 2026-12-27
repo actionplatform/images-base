@@ -20,6 +20,10 @@ if [ "$language" = python ]; then
   docker run --rm -v "$work/demo:/w" --entrypoint poetry "$image/build-$language:$version" lock --no-interaction >/dev/null
 fi
 
+if [ "$language" = go ]; then
+  docker run --rm -v "$work/demo:/w" "$image/build-$language:$version" install >/dev/null
+fi
+
 arg="$(printf '%s' "$language" | tr '[:lower:]' '[:upper:]')_VERSION"
 docker build -q --build-arg "$arg=$version" -t smoke-app "$work/demo" >/dev/null
 docker run -d --name smoke-app -p 18000:8000 smoke-app >/dev/null
