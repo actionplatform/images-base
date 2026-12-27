@@ -5,6 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -35,6 +36,21 @@ class CommandTest(unittest.TestCase):
 
         self.assertEqual(command(self.root, "test"), "vitest run")
         self.assertEqual(command(self.root, "build"), "npm run build")
+
+    def test_the_environment_stands_in_for_a_missing_file(self):
+        values = {"AP_LANGUAGE": "node", "AP_START": "node server.js"}
+
+        with mock.patch.dict(os.environ, values):
+            self.assertEqual(command(self.root, "start"), "node server.js")
+            self.assertEqual(command(self.root, "build"), "npm run build")
+
+    def test_the_file_wins_over_the_environment(self):
+        self.write('[project]\nlanguage = "node"\n\n[build]\ntest = "vitest run"\n')
+        values = {"AP_LANGUAGE": "go", "AP_TEST": "exit 1"}
+
+        with mock.patch.dict(os.environ, values):
+            self.assertEqual(command(self.root, "test"), "vitest run")
+            self.assertEqual(command(self.root, "build"), "npm run build")
 
     def test_every_language_answers_every_verb(self):
         for language in LANGUAGES:

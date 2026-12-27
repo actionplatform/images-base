@@ -72,6 +72,8 @@ test    = "vitest run"
 start   = "node dist/server.js"
 ```
 
+A checkout without `platform.toml` passes the same values in the environment: `AP_LANGUAGE` names the language, and `AP_INSTALL`, `AP_BUILD`, `AP_TEST`, `AP_LINT`, `AP_PACKAGE` and `AP_START` give a verb's line. The file wins when it says something.
+
 | Verb | <img src="assets/icons/python.svg" width="14" alt=""> python | <img src="assets/icons/nodejs.svg" width="14" alt=""> node | <img src="assets/icons/go.svg" width="14" alt=""> go | <img src="assets/icons/java.svg" width="14" alt=""> java · kotlin | <img src="assets/icons/ruby.svg" width="14" alt=""> ruby | <img src="assets/icons/php.svg" width="14" alt=""> php | <img src="assets/icons/rust.svg" width="14" alt=""> rust | <img src="assets/icons/csharp.svg" width="14" alt=""> csharp |
 |---|---|---|---|---|---|---|---|---|
 | `install` | `poetry install` | `npm ci` | `go mod download` | `mvn dependency:go-offline` | `bundle install` | `composer install` | `cargo fetch --locked` | `dotnet restore` |
