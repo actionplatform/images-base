@@ -5,7 +5,8 @@ LABEL org.opencontainers.image.source="https://github.com/actionplatform/images-
 ENV VIRTUAL_ENV=/opt/tools \
     PATH="/opt/tools/bin:${PATH}" \
     POETRY_VIRTUALENVS_IN_PROJECT=true \
-    SAM_CLI_TELEMETRY=0
+    SAM_CLI_TELEMETRY=0 \
+    AP_LANGUAGE=python
 RUN apt-get update -qq \
  && apt-get install -y --no-install-recommends git make zip curl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \

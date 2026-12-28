@@ -1,10 +1,11 @@
 [project]
 name = "ap-build"
-version = "0.3.1"
+version = "0.8.1"
 description = "The entrypoint of the Action Platform build images: install, build, test, lint and package a project with one verb per language"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
+dependencies = ["packaging>=23"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]

@@ -17,7 +17,7 @@
 
 ---
 
-Every language you ship needs two images: one with the toolchain to build it, one slim runtime to run it. Written per project, they drift: a different `npm ci` here, a different `go build` flags there, a Lambda package built against the wrong Python. **images-base** is that pair for Python, Node, Go, Java/Kotlin and Ruby, with one entrypoint, `ap-build`, and six verbs that mean the same thing in every language. CI, a developer's machine and the platform's worker run the same commands.
+Every language you ship needs two images: one with the toolchain to build it, one slim runtime to run it. Written per project, they drift: a different `npm ci` here, a different `go build` flags there, a Lambda package built against the wrong Python. **images-base** is that pair for Python, Node, Go, Java/Kotlin, Ruby, PHP, Rust and C#, with one entrypoint, `ap-build`, and six verbs that mean the same thing in every language. CI, a developer's machine and the platform's worker run the same commands.
 
 ## Quickstart
 
@@ -25,7 +25,7 @@ Every language you ship needs two images: one with the toolchain to build it, on
 docker run --rm -v "$PWD:/w" ghcr.io/actionplatform/build-node install build test lint package
 ```
 
-Run it in a project with a `platform.toml`; what each verb runs comes from `[build]` there, or the language's convention (see [ap-build](#ap-build)).
+The image knows its language; what each verb runs is the language's convention, or the line in `AP_BUILD_<VERB>` (see [ap-build](#ap-build)).
 
 ## Images
 
@@ -36,6 +36,9 @@ Run it in a project with a `platform.toml`; what each verb runs comes from `[bui
 | <img src="assets/icons/go.svg" width="28" alt="Go"> | `build-go` | 1.26 · **1.27** | `GOTOOLCHAIN=auto`, `CGO_ENABLED=0` | `runtime-go` — distroless `static` |
 | <img src="assets/icons/java.svg" width="28" alt="Java"> <img src="assets/icons/kotlin.svg" width="28" alt="Kotlin"> | `build-java` | 17 · **21** · 25 | <img src="assets/icons/maven.svg" width="14" alt=""> Maven 3.9 — Java and Kotlin | `runtime-java` — distroless `java<version>` |
 | <img src="assets/icons/ruby.svg" width="28" alt="Ruby"> | `build-ruby` | **3.3** · 3.4 · 4.0 | bundler · a compiler for native gems | `runtime-ruby` — `ruby:<version>-slim`, non-root (no distroless Ruby exists) |
+| <img src="assets/icons/php.svg" width="28" alt="PHP"> | `build-php` | **8.5** | <img src="assets/icons/composer.svg" width="14" alt=""> composer · a static PHP CLI per target arch (static-php-cli, checksum pinned) | `runtime-php` — `debian:bookworm-slim`, non-root; the package carries its own PHP |
+| <img src="assets/icons/rust.svg" width="28" alt="Rust"> | `build-rust` | 1.90 · **1.100** | rustup · musl · cargo-zigbuild to cross-link arm64/x86_64 | `runtime-rust` — distroless `static` |
+| <img src="assets/icons/csharp.svg" width="28" alt="C#"> | `build-csharp` | **10.0** | .NET SDK 9.0 and 10.0 (`global.json` picks) | `runtime-csharp` — `dotnet/runtime-deps`, the package is self-contained |
 
 Every build image also carries `git`, `make`, `zip` and `ap-build` — `make` for `sam build`'s Makefile, `git` and `curl` for CI jobs that run inside the image. `build-python` installs its tools — poetry, poetry-plugin-export, aws-sam-cli — at the exact versions in [`images/python/tools.txt`](images/python/tools.txt) (Dependabot bumps them), in a virtualenv at `/opt/tools`, apart from the interpreter's own packages. `AP_PYTHON` defaults to the interpreter's version, so a Lambda package targets the Python the image runs.
 
@@ -60,29 +63,42 @@ FROM ghcr.io/actionplatform/build-python:${PYTHON_VERSION} AS build
 
 ## ap-build
 
-The entrypoint. `ap-build <verb>…` runs, in the current directory, what `[build]` in `platform.toml` says for the verb — the language's convention when the project says nothing:
+The entrypoint. `ap-build <verb>…` runs, in the current directory, the line in `AP_BUILD_<VERB>` — the language's convention when the variable is not set:
 
-```toml
-[build]
-install = "npm ci"
-test    = "vitest run"
-start   = "node dist/server.js"
+```bash
+AP_LANGUAGE=node AP_BUILD_TEST="vitest run" ap-build install test
 ```
 
-| Verb | <img src="assets/icons/python.svg" width="14" alt=""> python | <img src="assets/icons/nodejs.svg" width="14" alt=""> node | <img src="assets/icons/go.svg" width="14" alt=""> go | <img src="assets/icons/java.svg" width="14" alt=""> java · kotlin | <img src="assets/icons/ruby.svg" width="14" alt=""> ruby |
-|---|---|---|---|---|---|
-| `install` | `poetry install` | `npm ci` | `go mod download` | `mvn dependency:go-offline` | `bundle install` |
-| `build` | — | `npm run build` | `go build ./...` | `mvn -DskipTests package` | — |
-| `test` | `pytest` | `npm test` | `go test ./...` | `mvn test` | `bundle exec rspec` |
-| `lint` | `ruff check && ruff format --check` | `npm run lint` | `go vet ./...` | `mvn checkstyle:check` | `bundle exec rubocop` |
-| `start` | `uvicorn app:app --port $PORT` | `node dist/server.js` | `./bootstrap` | `java -jar app.jar --server.port=$PORT` | `rackup -s webrick -p $PORT` |
-| `package` | wheel + deps for the target platform | `dist/` + pruned `node_modules` | static `bootstrap` from `./cmd/server` | `target/*.jar` → `app.jar` | app + `vendor/bundle` |
+`AP_LANGUAGE` names the language. Each build image sets it to its own; `build-java` says `java`, so a Kotlin project passes `AP_LANGUAGE=kotlin` for its own `lint`. Outside the images, set it.
+
+The platform keeps an app's configuration and hands `ap-build` its `[build]` table (`install`, `test`, `start`, … and the keys `main`, `jar`, `bin` and `project` below) when it runs a build. A checkout that has a `platform.toml` keeps what the file says over the environment.
+
+| Verb | <img src="assets/icons/python.svg" width="14" alt=""> python | <img src="assets/icons/nodejs.svg" width="14" alt=""> node | <img src="assets/icons/go.svg" width="14" alt=""> go | <img src="assets/icons/java.svg" width="14" alt=""> java · kotlin | <img src="assets/icons/ruby.svg" width="14" alt=""> ruby | <img src="assets/icons/php.svg" width="14" alt=""> php | <img src="assets/icons/rust.svg" width="14" alt=""> rust | <img src="assets/icons/csharp.svg" width="14" alt=""> csharp |
+|---|---|---|---|---|---|---|---|---|
+| `install` | `poetry install` | `npm ci` | `go mod download` | `mvn dependency:go-offline` | `bundle install` | `composer install` | `cargo fetch --locked` | `dotnet restore` |
+| `build` | — | `npm run build` | `go build ./...` | `mvn -DskipTests package` | — | — | `cargo build --release` | `dotnet build -c Release` |
+| `test` | `pytest` | `npm test` | `go test ./...` | `mvn test` | `bundle exec rspec` | `composer test` | `cargo test` | `dotnet test` |
+| `lint` | `ruff check && ruff format --check` | `npm run lint` | `go vet ./...` | `mvn checkstyle:check` | `bundle exec rubocop` | `composer lint` | `cargo fmt --check && cargo clippy` | `dotnet format --verify-no-changes` |
+| `start` | `uvicorn app:app --port $PORT` | `node dist/server.js` | `./bootstrap` | `java -jar app.jar --server.port=$PORT` | `rackup -s webrick -p $PORT` | `php -S 0.0.0.0:$PORT -t public` | `./bootstrap` | `./bootstrap` |
+| `package` | wheel + deps for the target platform | `dist/` + pruned `node_modules` | static `bootstrap` from `./cmd/server` | `target/*.jar` → `app.jar` | app + `vendor/bundle` | app + production `vendor/` + static `bin/php`, `bootstrap` | static musl `bootstrap` | self-contained `dotnet publish`, `bootstrap` |
 
 `package` assembles what a **Lambda Web Adapter** function runs, under `AP_ARTIFACTS` (default `.ap-build/package`): the app, its dependencies and `run.sh` — `exec <start>` — for the managed runtimes, or `bootstrap` for Go on `provided.al2023`. `AP_ARCH` (`arm64`, default, or `x86_64`) and `AP_PYTHON` (`3.12`) pick the target. A project with its own `[build] package` line runs that instead and still gets `run.sh`; `[build] main` names the Go package to build; `[build] jar` the jar to ship when `target/` holds more than one (Java and Kotlin stop otherwise).
 
 The contract every web project honours: **serve HTTP on `$PORT`**. That is what lets one cloud overlay deploy every language.
 
 A verb prints the line it runs and exits with its status; an empty line is a no-op. `pip install .` gives the same command on a machine without Docker.
+
+`sam-build` leaves `.aws-sam/build` the way `sam build` does — the function packaged by `package` under `.aws-sam/build/<Function>` (the one `build-<Function>` target of the Makefile) and `template.yaml` with its `CodeUri` pointing there — so `sam deploy` and `sam local` follow on a machine without `make`.
+
+### Windows
+
+`ap-build` runs on Windows (PowerShell, no `make`, no WSL): a line goes through `sh` when one is on PATH and through `cmd` otherwise, and the defaults work in both. `run.sh` and `bootstrap` are written with LF endings; `sam deploy` zips them as executable on any OS. On a machine, the deps of the target come from where they can: Python wheels for the Lambda platform, Go, Java, Kotlin and C# cross-build anywhere; a Node or Ruby dependency with native code, PHP without a local PHP, and Rust without `cargo-zigbuild` build in the language's build image instead (`docker run --rm -v "${PWD}:/w" ghcr.io/actionplatform/build-<lang> sam-build`). CI runs the tests and a `sam-build` of the Python and Node templates on `windows-latest` with neither `sh` nor `make` on PATH.
+
+```powershell
+pip install "ap-build @ git+https://github.com/actionplatform/images-base@v0.5.0"
+ap-build sam-build
+sam deploy
+```
 
 ## Runtime images
 
@@ -102,7 +118,7 @@ CMD ["dist/server.js"]
 
 `runtime-python`'s entrypoint is `python3` on purpose: an app's image gives only the arguments (`CMD ["-m", "uvicorn", "app:app", …]`), the same way the distroless Node and Java runtimes take theirs. Every runtime runs as `65532:65532`, owner of `/app`.
 
-Lambda packages keep the managed runtimes (`python3.12`, `nodejs22.x`, `java17`, `provided.al2023`, `ruby3.3`); distroless is for containers.
+Lambda packages keep the managed runtimes (`python3.12`, `nodejs22.x`, `java17`, `provided.al2023` for Go, PHP, Rust and C#, `ruby3.3`); distroless is for containers.
 
 ## How it fits in Action Platform
 
@@ -112,7 +128,7 @@ The images are the build half of [Action Platform](https://github.com/actionplat
 |---|---|
 | the platform's worker | `ap-build package` — the artefact `sam deploy` ships |
 | CI (`ci-github`, `ci-gitlab`, `ci-jenkins`) | `container: ghcr.io/actionplatform/build-<lang>` and `ap-build test lint` — one workflow shape for every language |
-| a developer's machine | `docker run … ap-build test`, or the toolchain already there and the same verbs |
+| a developer's machine | `docker run … ap-build test`, or the toolchain already there and the same verbs — `ap-build sam-build` where `sam build` has no `make` |
 
 ## The contract with the templates
 

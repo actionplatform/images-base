@@ -1,5 +1,63 @@
 # Changelog
 
+## v0.8.1 — 2026-12-28
+
+### Bug Fixes
+- **images:** set the language of each build image (#94) (#95)
+
+## v0.8.0 — 2026-12-28
+
+### Features
+- **ap-build:** take language and verb lines from the environment (#91) (#92)
+
+### Chores
+- **platform:** remove platform.toml (#89) (#90)
+
+## v0.7.0 — 2026-12-27
+
+### Features
+- **images:** add rust 1.100 build and runtime images (#86) (#87)
+
+## v0.6.0 — 2026-12-19
+
+### Features
+- resolve manylinux_2_28 wheels besides manylinux2014 (#79) (#84)
+- fail a Python package that lacks its dependencies (#78) (#83)
+
+### Bug Fixes
+- judge the lock's markers for the Lambda target, not the build host (#81) (#82)
+- stop the package on a failed dependency install with pip's error (#77) (#80)
+- align the platform.toml scope with the hosted platform (#73) (#74)
+
+### Docs
+- **agents:** forbid AI references (#66) (#67)
+
+### CI
+- fetch the aws/lambda overlay from apx-aws (#68) (#69)
+- skip the aws/lambda overlay for ruby templates (#62) (#63)
+
+### Chores
+- **platform:** declare a docker target per published image (#75) (#76)
+- **platform:** declare scopes and the deploy target (#71)
+
+## v0.5.0 — 2026-11-29
+
+### Features
+- **ap-build:** runs on Windows (PowerShell, no `make`, no WSL): a line goes through `sh` when one is on PATH, else the native shell, and the defaults work in both (node install picks `npm ci`/`npm install` itself, Go cross-compiles through the environment, the Python wheel is globbed in Python). `run.sh`/`bootstrap` are written with LF endings, files are read as UTF-8, and composer without a local PHP stops on a non-Linux host instead of running the Linux static PHP (#53)
+- **ap-build:** `sam-build` leaves `.aws-sam/build` the way `sam build` does — the Makefile's one `build-<Function>` target packaged by `package` under `<Function>/`, and `template.yaml` with its `CodeUri` pointing there — so `sam deploy` and `sam local` follow on a machine without `make` (#53)
+
+### CI
+- **windows:** the unit tests and a `sam-build` of the python and node templates with the aws/lambda overlay on `windows-latest`, with neither `sh` nor `make` on PATH; the function is zipped with SAM's own Lambda permissions and checked, and the built template passes `sam validate --lint` (#53)
+
+## v0.4.0 — 2026-11-29
+
+### Features
+- **ap-build:** php, rust and csharp answer every verb, and `package` writes `bootstrap` for `provided.al2023` and the docker overlay: PHP ships the app with its production `vendor/` and a static PHP CLI for the target arch (static-php-cli 8.5.8, sha256 pinned) behind `php -S`, with Laravel's storage, caches and SQLite under /tmp; Rust one static musl binary, cross-linked by cargo-zigbuild; C# a self-contained `dotnet publish` of the web project (#47)
+- **images:** build-/runtime- php 8.5, rust 1.90 and csharp 10.0 (#47)
+
+### Bug Fixes
+- **ci:** the runtime smoke passes the Go version to the template as is (#49)
+
 ## v0.3.1 — 2026-11-28
 
 ### Bug Fixes
