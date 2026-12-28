@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.9.0 — 2026-12-28
+
+### Bug Fixes
+- **ap-build:** read the host arch whatever its case (#57)
+- **ap-build:** package Ruby and Node for the host arch (#57)
+
+### Tests
+- **ap-build:** set the language through the environment (#57)
+
+### CI
+- package the windows node template on Node 24 (#57)
+
+### Style
+- **ap-build:** format the host arch lookup (#57)
+
+### Chores
+- **deps:** bump aws-sam-cli to 1.175.0 and poetry to 2.5.3 (#102) (#103)
+
 ## v0.8.2 — 2026-12-28
 
 ### Chores
