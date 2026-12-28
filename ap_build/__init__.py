@@ -156,19 +156,19 @@ def language_of(root: Path) -> str:
     return language
 
 
-def build_line(root: Path, verb: str) -> str | None:
-    """The project's line for `verb`: [build] in platform.toml, else `AP_BUILD_<VERB>`."""
-    own = (manifest(root).get("build") or {}).get(verb)
+def build_value(root: Path, key: str) -> str | None:
+    """What the project says for `key`, a verb or `main`, `jar`, `bin`, `project`: [build] in platform.toml, else `AP_BUILD_<KEY>`."""
+    own = (manifest(root).get("build") or {}).get(key)
 
     if own is None:
-        own = os.environ.get(f"AP_BUILD_{verb.upper()}")
+        own = os.environ.get(f"AP_BUILD_{key.upper()}")
 
     return None if own is None else str(own)
 
 
 def command(root: Path, verb: str) -> str:
     """The shell line for `verb`: the project's own under [build], else the language's default. `package` has no default line — it is assembled here."""
-    own = build_line(root, verb)
+    own = build_value(root, verb)
 
     if own is not None:
         return own
@@ -353,7 +353,7 @@ def composer() -> str:
 
 def package(root: Path, artifacts: Path) -> None:
     """The app, its dependencies and its start script under `artifacts`, shaped for the Lambda Web Adapter."""
-    own = build_line(root, "package")
+    own = build_value(root, "package")
     artifacts.mkdir(parents=True, exist_ok=True)
 
     if own:
@@ -526,7 +526,7 @@ def package_node(root: Path, artifacts: Path) -> None:
 
 
 def package_go(root: Path, artifacts: Path) -> None:
-    main = (manifest(root).get("build") or {}).get("main") or GO_MAIN
+    main = build_value(root, "main") or GO_MAIN
     sh(
         f'go build -ldflags="-s -w" -o "{artifacts / "bootstrap"}" {main}',
         root,
@@ -536,7 +536,7 @@ def package_go(root: Path, artifacts: Path) -> None:
 
 def package_jvm(root: Path, artifacts: Path) -> None:
     sh(command(root, "build"), root)
-    chosen = (manifest(root).get("build") or {}).get("jar")
+    chosen = build_value(root, "jar")
 
     if chosen:
         jar = root / chosen
@@ -624,7 +624,7 @@ def package_php(root: Path, artifacts: Path) -> None:
 
 
 def rust_binary(root: Path) -> str:
-    chosen = (manifest(root).get("build") or {}).get("bin")
+    chosen = build_value(root, "bin")
 
     if chosen:
         return str(chosen)
@@ -667,7 +667,7 @@ def package_rust(root: Path, artifacts: Path) -> None:
 
 
 def dotnet_project(root: Path) -> Path:
-    chosen = (manifest(root).get("build") or {}).get("project")
+    chosen = build_value(root, "project")
 
     if chosen:
         project = root / chosen

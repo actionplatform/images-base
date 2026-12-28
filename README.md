@@ -71,7 +71,9 @@ AP_LANGUAGE=node AP_BUILD_TEST="vitest run" ap-build install test
 
 `AP_LANGUAGE` names the language. Each build image sets it to its own; `build-java` says `java`, so a Kotlin project passes `AP_LANGUAGE=kotlin` for its own `lint`. Outside the images, set it.
 
-The platform keeps an app's configuration and hands `ap-build` its `[build]` table (`install`, `test`, `start`, … and the keys `main`, `jar`, `bin` and `project` below) when it runs a build. A checkout that has a `platform.toml` keeps what the file says over the environment.
+`AP_BUILD_MAIN`, `AP_BUILD_JAR`, `AP_BUILD_BIN` and `AP_BUILD_PROJECT` name what `package` ships (below).
+
+The platform keeps an app's configuration and hands `ap-build` its `[build]` table when it runs a build. A checkout that has a `platform.toml` keeps what the file says over the environment.
 
 | Verb | <img src="assets/icons/python.svg" width="14" alt=""> python | <img src="assets/icons/nodejs.svg" width="14" alt=""> node | <img src="assets/icons/go.svg" width="14" alt=""> go | <img src="assets/icons/java.svg" width="14" alt=""> java · kotlin | <img src="assets/icons/ruby.svg" width="14" alt=""> ruby | <img src="assets/icons/php.svg" width="14" alt=""> php | <img src="assets/icons/rust.svg" width="14" alt=""> rust | <img src="assets/icons/csharp.svg" width="14" alt=""> csharp |
 |---|---|---|---|---|---|---|---|---|
@@ -82,7 +84,7 @@ The platform keeps an app's configuration and hands `ap-build` its `[build]` tab
 | `start` | `uvicorn app:app --port $PORT` | `node dist/server.js` | `./bootstrap` | `java -jar app.jar --server.port=$PORT` | `rackup -s webrick -p $PORT` | `php -S 0.0.0.0:$PORT -t public` | `./bootstrap` | `./bootstrap` |
 | `package` | wheel + deps for the target platform | `dist/` + pruned `node_modules` | static `bootstrap` from `./cmd/server` | `target/*.jar` → `app.jar` | app + `vendor/bundle` | app + production `vendor/` + static `bin/php`, `bootstrap` | static musl `bootstrap` | self-contained `dotnet publish`, `bootstrap` |
 
-`package` assembles what a **Lambda Web Adapter** function runs, under `AP_ARTIFACTS` (default `.ap-build/package`): the app, its dependencies and `run.sh` — `exec <start>` — for the managed runtimes, or `bootstrap` for Go on `provided.al2023`. `AP_ARCH` (`arm64`, default, or `x86_64`) and `AP_PYTHON` (`3.12`) pick the target. A project with its own `[build] package` line runs that instead and still gets `run.sh`; `[build] main` names the Go package to build; `[build] jar` the jar to ship when `target/` holds more than one (Java and Kotlin stop otherwise).
+`package` assembles what a **Lambda Web Adapter** function runs, under `AP_ARTIFACTS` (default `.ap-build/package`): the app, its dependencies and `run.sh` — `exec <start>` — for the managed runtimes, or `bootstrap` for Go on `provided.al2023`. `AP_ARCH` (`arm64`, default, or `x86_64`) and `AP_PYTHON` (`3.12`) pick the target. A project with its own `AP_BUILD_PACKAGE` line runs that instead and still gets `run.sh`; `AP_BUILD_MAIN` names the Go package to build; `AP_BUILD_JAR` the jar to ship when `target/` holds more than one (Java and Kotlin stop otherwise); `AP_BUILD_BIN` the Rust binary; `AP_BUILD_PROJECT` the .NET project.
 
 The contract every web project honours: **serve HTTP on `$PORT`**. That is what lets one cloud overlay deploy every language.
 
