@@ -48,7 +48,9 @@ RUST_TARGET = {
     "x86_64": "x86_64-unknown-linux-musl",
 }
 DOTNET_RID = {"arm64": "linux-arm64", "x86_64": "linux-x64"}
-HOST_ARCH = {"aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower(), "x86_64")
+HOST_ARCH = {"aarch64": "arm64", "arm64": "arm64"}.get(
+    platform.machine().lower(), "x86_64"
+)
 CACHE = Path(os.environ.get("AP_CACHE") or Path.home() / ".cache" / "ap-build")
 
 PHP_VERSION = "8.5.8"
