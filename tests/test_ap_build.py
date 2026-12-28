@@ -5,6 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -35,6 +36,21 @@ class CommandTest(unittest.TestCase):
 
         self.assertEqual(command(self.root, "test"), "vitest run")
         self.assertEqual(command(self.root, "build"), "npm run build")
+
+    def test_the_environment_stands_in_for_a_missing_file(self):
+        values = {"AP_LANGUAGE": "node", "AP_BUILD_START": "node server.js"}
+
+        with mock.patch.dict(os.environ, values):
+            self.assertEqual(command(self.root, "start"), "node server.js")
+            self.assertEqual(command(self.root, "build"), "npm run build")
+
+    def test_the_file_wins_over_the_environment(self):
+        self.write('[project]\nlanguage = "node"\n\n[build]\ntest = "vitest run"\n')
+        values = {"AP_LANGUAGE": "go", "AP_BUILD_TEST": "exit 1"}
+
+        with mock.patch.dict(os.environ, values):
+            self.assertEqual(command(self.root, "test"), "vitest run")
+            self.assertEqual(command(self.root, "build"), "npm run build")
 
     def test_every_language_answers_every_verb(self):
         for language in LANGUAGES:
@@ -157,6 +173,9 @@ class PackageTest(unittest.TestCase):
         def record(command, cwd, env=None):
             ran.append(command)
 
+            if command.startswith("poetry export"):
+                (self.root / ".ap-build" / "requirements.txt").write_text("")
+
             if command.startswith("poetry build"):
                 dist = self.root / ".ap-build" / "dist"
                 dist.mkdir(parents=True, exist_ok=True)
@@ -165,11 +184,16 @@ class PackageTest(unittest.TestCase):
         original = ap_build.sh
         ap_build.sh = record
         self.addCleanup(setattr, ap_build, "sh", original)
+        installer = ap_build.install
+        ap_build.install = record
+        self.addCleanup(setattr, ap_build, "install", installer)
 
         package(self.root, self.root / "out")
 
         export = next(i for i, c in enumerate(ran) if c.startswith("poetry export"))
         wheel = next(i for i, c in enumerate(ran) if c.endswith('-none-any.whl"'))
+        self.assertIn("--platform manylinux_2_28_aarch64", ran[wheel])
+        self.assertIn("--platform manylinux2014_aarch64", ran[wheel])
         self.assertLess(export, wheel)
         self.assertIn("--no-deps", ran[wheel])
 
@@ -177,8 +201,13 @@ class PackageTest(unittest.TestCase):
         (self.root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
         (self.root / "pyproject.toml").write_text('[tool.poetry]\nname = "app"\n')
         original = ap_build.sh
-        ap_build.sh = lambda command, cwd, env=None: None
+        ap_build.sh = lambda command, cwd, env=None: (
+            self.root / ".ap-build" / "requirements.txt"
+        ).write_text("")
         self.addCleanup(setattr, ap_build, "sh", original)
+        installer = ap_build.install
+        ap_build.install = lambda command, cwd: None
+        self.addCleanup(setattr, ap_build, "install", installer)
 
         with self.assertRaises(SystemExit):
             package(self.root, self.root / "out")
@@ -357,6 +386,230 @@ class PolyglotPackageTest(unittest.TestCase):
 
         with self.assertRaises(SystemExit):
             package(self.root, self.out)
+
+
+STUB_POETRY = (
+    "#!/bin/sh\n"
+    'while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
+    '[ -n "$out" ] && echo "no-such-package-zz==9.9.9" > "$out"\n'
+    "exit 0\n"
+)
+
+
+@unittest.skipIf(sys.platform == "win32", "needs a POSIX sh")
+class FailingInstallTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "app"
+        bin_dir = Path(self.tmp.name) / "bin"
+        self.root.mkdir()
+        bin_dir.mkdir()
+        poetry = bin_dir / "poetry"
+        poetry.write_text(STUB_POETRY)
+        poetry.chmod(0o755)
+        (self.root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
+        (self.root / "pyproject.toml").write_text(
+            '[tool.poetry]\nname = "app"\npackage-mode = false\n'
+        )
+        self.vars = {
+            **os.environ,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+            "PIP_NO_INDEX": "1",
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        }
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, "-m", "ap_build", *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            env=self.vars,
+            check=False,
+        )
+
+    def test_package_fails_with_the_pip_error(self):
+        result = self.run_cli("package")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("the dependency install failed", result.stderr)
+        self.assertIn("No matching distribution found", result.stderr)
+
+    def test_sam_build_fails_with_the_pip_error(self):
+        (self.root / "Makefile").write_text("build-ApiFunction:\n\ttrue\n")
+        (self.root / "template.yaml").write_text(
+            "Resources:\n  ApiFunction:\n    Properties:\n      CodeUri: .\n"
+        )
+
+        result = self.run_cli("sam-build")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No matching distribution found", result.stderr)
+
+    @unittest.skipUnless(shutil.which("make"), "needs make")
+    def test_the_makefile_recipe_fails_when_pip_fails(self):
+        (self.root / "Makefile").write_text(
+            f'build-ApiFunction:\n\tAP_ARTIFACTS="$(ARTIFACTS_DIR)" "{sys.executable}" -m ap_build package\n'
+        )
+
+        result = subprocess.run(
+            ["make", "build-ApiFunction", f"ARTIFACTS_DIR={self.root / 'out'}"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            env=self.vars,
+            check=False,
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No matching distribution found", result.stderr)
+
+
+class TargetRequirementsTest(unittest.TestCase):
+    def setUp(self):
+        for name, value in (("PY_VERSION", "3.14"), ("ARCH", "arm64")):
+            original = getattr(ap_build, name)
+            setattr(ap_build, name, value)
+            self.addCleanup(setattr, ap_build, name, original)
+
+    def test_markers_are_judged_for_the_target_not_the_build_host(self):
+        exported = (
+            'fastapi==0.1 ; python_version >= "3.13" and python_version < "4.0"\n'
+            'old==1.0 ; python_version < "3.9"\n'
+            'colorama==0.4 ; sys_platform == "win32"\n'
+            'uvloop==0.2 ; sys_platform != "win32"\n'
+            "plain==2.0\n"
+        )
+
+        self.assertEqual(
+            ap_build.for_target(exported),
+            "fastapi==0.1\nuvloop==0.2\nplain==2.0\n",
+        )
+
+    def test_the_machine_of_the_target_decides_its_markers(self):
+        line = 'only-arm==1 ; platform_machine == "aarch64"\n'
+
+        self.assertEqual(ap_build.for_target(line), "only-arm==1\n")
+
+        ap_build.ARCH = "x86_64"
+
+        self.assertEqual(ap_build.for_target(line), "\n")
+
+    def test_pip_gets_the_requirements_without_markers(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
+            (root / "pyproject.toml").write_text(
+                '[tool.poetry]\nname = "app"\npackage-mode = false\n'
+            )
+            seen = []
+
+            def export(command, cwd, env=None):
+                requirements = root / ".ap-build" / "requirements.txt"
+                requirements.write_text('uvicorn==0.34 ; python_version >= "3.13"\n')
+
+            def install(command, cwd):
+                seen.append((root / ".ap-build" / "requirements.txt").read_text())
+
+            originals = ap_build.sh, ap_build.install
+            ap_build.sh, ap_build.install = export, install
+            self.addCleanup(setattr, ap_build, "sh", originals[0])
+            self.addCleanup(setattr, ap_build, "install", originals[1])
+            verifier = ap_build.verify_python
+            ap_build.verify_python = lambda artifacts, requirements: None
+            self.addCleanup(setattr, ap_build, "verify_python", verifier)
+
+            ap_build.package_python(root, root / "out")
+
+            self.assertEqual(seen, ["uvicorn==0.34\n"])
+
+
+class VerifyPythonTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name)
+
+    def install(self, dist: str, size: int = 40 * 1024) -> None:
+        folder = self.out / f"{dist}.dist-info"
+        folder.mkdir()
+        (self.out / f"{dist.split('-', maxsplit=1)[0]}.py").write_bytes(b"x" * size)
+
+    def test_a_package_with_every_requirement_passes(self):
+        self.install("fastapi-0.1")
+        self.install("pydantic_core-2.0")
+
+        ap_build.verify_python(self.out, "fastapi==0.1\npydantic-core==2.0\n")
+
+    def test_a_package_without_its_dependencies_fails_naming_them(self):
+        (self.out / "app.py").write_text("print()")
+
+        with self.assertRaises(SystemExit) as caught:
+            ap_build.verify_python(self.out, "uvicorn[standard]==0.3\nfastapi==0.1\n")
+
+        self.assertIn("missing: uvicorn, fastapi", str(caught.exception))
+
+    def test_one_missing_requirement_fails(self):
+        self.install("fastapi-0.1")
+
+        with self.assertRaises(SystemExit) as caught:
+            ap_build.verify_python(self.out, "fastapi==0.1\nuvicorn==0.3\n")
+
+        self.assertIn("missing: uvicorn", str(caught.exception))
+
+    def test_a_package_too_small_for_its_requirements_fails(self):
+        self.install("fastapi-0.1", size=10)
+
+        with self.assertRaises(SystemExit) as caught:
+            ap_build.verify_python(self.out, "fastapi==0.1\n")
+
+        self.assertIn("bytes", str(caught.exception))
+
+    def test_no_requirements_means_nothing_to_verify(self):
+        ap_build.verify_python(self.out, "")
+
+    def test_a_build_whose_install_left_nothing_stops_before_the_start_script(self):
+        root = self.out / "app"
+        root.mkdir()
+        (root / "platform.toml").write_text('[project]\nlanguage = "python"\n')
+        (root / "pyproject.toml").write_text(
+            '[tool.poetry]\nname = "app"\npackage-mode = false\n'
+        )
+
+        def export(command, cwd, env=None):
+            (root / ".ap-build" / "requirements.txt").write_text("uvicorn==0.34\n")
+
+        originals = ap_build.sh, ap_build.install
+        ap_build.sh, ap_build.install = export, lambda command, cwd: None
+        self.addCleanup(setattr, ap_build, "sh", originals[0])
+        self.addCleanup(setattr, ap_build, "install", originals[1])
+
+        with self.assertRaises(SystemExit):
+            ap_build.package_python(root, root / "out")
+
+        self.assertFalse((root / "out" / "run.sh").exists())
+
+
+class PipPlatformsTest(unittest.TestCase):
+    def test_arm64_resolves_manylinux_2_28_and_2014(self):
+        ap_build.ARCH = "arm64"
+        self.addCleanup(setattr, ap_build, "ARCH", "arm64")
+
+        self.assertEqual(
+            ap_build.pip_platforms(),
+            "--platform manylinux_2_28_aarch64 --platform manylinux2014_aarch64",
+        )
+
+    def test_x86_64_resolves_the_same_two_generations(self):
+        ap_build.ARCH = "x86_64"
+        self.addCleanup(setattr, ap_build, "ARCH", "arm64")
+
+        self.assertEqual(
+            ap_build.pip_platforms(),
+            "--platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64",
+        )
 
 
 class ShellTest(unittest.TestCase):

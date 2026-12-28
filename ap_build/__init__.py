@@ -1,6 +1,6 @@
 """ap-build: one verb per step — install, build, test, lint, package, start — the same in every language.
 
-What a verb runs comes from `[build]` in the project's platform.toml; when the project says nothing, the language's convention (read from `[project] language`) does.
+What a verb runs comes from `AP_BUILD_<VERB>`, else the convention of the language in `AP_LANGUAGE`. A checkout that has a platform.toml keeps what its `[build]` and `[project] language` say.
 
 `package` produces what a Lambda Web Adapter function runs: the app and its dependencies under `AP_ARTIFACTS`, plus `run.sh` (managed runtimes) with the start command baked in — or `bootstrap` (Go, PHP, Rust, C#: provided.al2023). `start` runs the command that serves HTTP on `$PORT`. `sam-build` leaves what `sam build` would, packaged the same way, on a machine without make.
 
@@ -20,18 +20,28 @@ import sys
 import tarfile
 import tomllib
 import urllib.request
+from collections import deque
 from pathlib import Path
+
+from packaging.markers import Marker
 
 VERBS = ("install", "build", "test", "lint", "package", "start")
 SAM_BUILD = "sam-build"
 LANGUAGES = ("python", "node", "go", "java", "kotlin", "ruby", "php", "rust", "csharp")
 
 ARCH = os.environ.get("AP_ARCH", "arm64")
-PY_PLATFORM = {"arm64": "manylinux2014_aarch64", "x86_64": "manylinux2014_x86_64"}
+PY_PLATFORM = {
+    "arm64": ("manylinux_2_28_aarch64", "manylinux2014_aarch64"),
+    "x86_64": ("manylinux_2_28_x86_64", "manylinux2014_x86_64"),
+}
+PY_MACHINE = {"arm64": "aarch64", "x86_64": "x86_64"}
 GO_ARCH = {"arm64": "arm64", "x86_64": "amd64"}
 PY_VERSION = (
     os.environ.get("AP_PYTHON") or f"{sys.version_info.major}.{sys.version_info.minor}"
 )
+INSTALL_TAIL = 15
+MIN_BYTES_PER_REQUIREMENT = 16 * 1024
+REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 GO_MAIN = "./cmd/server"
 RUST_TARGET = {
     "arm64": "aarch64-unknown-linux-musl",
@@ -135,22 +145,33 @@ def manifest(root: Path) -> dict:
 
 
 def language_of(root: Path) -> str:
-    language = (manifest(root).get("project") or {}).get("language", "")
+    project = manifest(root).get("project") or {}
+    language = project.get("language") or os.environ.get("AP_LANGUAGE", "")
 
     if language not in LANGUAGES:
         raise SystemExit(
-            f"ap-build: [project] language {language!r} is not one of {', '.join(LANGUAGES)}"
+            f"ap-build: language {language!r} is not one of {', '.join(LANGUAGES)}: set AP_LANGUAGE"
         )
 
     return language
 
 
-def command(root: Path, verb: str) -> str:
-    """The shell line for `verb`: the project's own under [build], else the language's default. `package` has no default line — it is assembled here."""
+def build_line(root: Path, verb: str) -> str | None:
+    """The project's line for `verb`: [build] in platform.toml, else `AP_BUILD_<VERB>`."""
     own = (manifest(root).get("build") or {}).get(verb)
 
+    if own is None:
+        own = os.environ.get(f"AP_BUILD_{verb.upper()}")
+
+    return None if own is None else str(own)
+
+
+def command(root: Path, verb: str) -> str:
+    """The shell line for `verb`: the project's own under [build], else the language's default. `package` has no default line — it is assembled here."""
+    own = build_line(root, verb)
+
     if own is not None:
-        return str(own)
+        return own
 
     if verb == "package":
         return ""
@@ -167,17 +188,48 @@ def command(root: Path, verb: str) -> str:
     return DEFAULTS[language][verb]
 
 
-def shell(line: str, root: Path, env: dict[str, str] | None = None) -> int:
+def shell(
+    line: str,
+    root: Path,
+    env: dict[str, str] | None = None,
+    tail: deque[str] | None = None,
+) -> int:
     environment = {**os.environ, **(env or {})}
+    native = not shutil.which("sh")
 
-    if shutil.which("sh"):
+    if tail is None:
+        if native:
+            return subprocess.run(
+                line, shell=True, cwd=root, env=environment, check=False
+            ).returncode
+
         return subprocess.run(
             ["sh", "-c", line], cwd=root, env=environment, check=False
         ).returncode
 
-    return subprocess.run(
-        line, shell=True, cwd=root, env=environment, check=False
-    ).returncode
+    process = subprocess.Popen(
+        line if native else ["sh", "-c", line],
+        shell=native,
+        cwd=root,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        bufsize=1,
+    )
+
+    assert process.stdout is not None
+
+    for output in process.stdout:
+        print(output, end="", flush=True)
+
+        if output.strip() and not output.startswith("[notice]"):
+            tail.append(output.rstrip())
+
+    process.stdout.close()
+
+    return process.wait()
 
 
 def sh(line: str, root: Path, env: dict[str, str] | None = None) -> None:
@@ -186,6 +238,19 @@ def sh(line: str, root: Path, env: dict[str, str] | None = None) -> None:
 
     if code != 0:
         raise SystemExit(code)
+
+
+def install(line: str, root: Path) -> None:
+    """Run a dependency install; a failure stops the build and ends with the installer's own error lines."""
+    print(f"$ {line}", flush=True)
+    tail: deque[str] = deque(maxlen=INSTALL_TAIL)
+    code = shell(line, root, tail=tail)
+
+    if code != 0:
+        raise SystemExit(
+            f"ap-build package: the dependency install failed (exit {code}):\n"
+            + "\n".join(tail)
+        )
 
 
 def copy_tree(source: Path, target: Path) -> None:
@@ -288,11 +353,11 @@ def composer() -> str:
 
 def package(root: Path, artifacts: Path) -> None:
     """The app, its dependencies and its start script under `artifacts`, shaped for the Lambda Web Adapter."""
-    own = (manifest(root).get("build") or {}).get("package")
+    own = build_line(root, "package")
     artifacts.mkdir(parents=True, exist_ok=True)
 
     if own:
-        sh(str(own), root, {"AP_ARTIFACTS": str(artifacts)})
+        sh(own, root, {"AP_ARTIFACTS": str(artifacts)})
         write_start(root, artifacts)
 
         return
@@ -337,10 +402,87 @@ def copy_sources(root: Path, artifacts: Path, extra: set[str] | None = None) -> 
         copy_tree(item, artifacts / item.name)
 
 
+def pip_platforms() -> str:
+    return " ".join(f"--platform {tag}" for tag in PY_PLATFORM[ARCH])
+
+
+def target_environment() -> dict[str, str]:
+    return {
+        "implementation_name": "cpython",
+        "implementation_version": f"{PY_VERSION}.0",
+        "os_name": "posix",
+        "platform_machine": PY_MACHINE[ARCH],
+        "platform_python_implementation": "CPython",
+        "platform_release": "",
+        "platform_system": "Linux",
+        "platform_version": "",
+        "python_full_version": f"{PY_VERSION}.0",
+        "python_version": PY_VERSION,
+        "sys_platform": "linux",
+        "extra": "",
+    }
+
+
+def for_target(requirements: str) -> str:
+    """The requirements that apply to the Lambda target, markers evaluated for it and removed: pip judges them against the build host's Python and skips every line a newer target needs."""
+    environment = target_environment()
+    kept: list[str] = []
+
+    for line in requirements.splitlines():
+        requirement, _, marker = line.partition(";")
+
+        if not requirement.strip() or requirement.lstrip().startswith("#"):
+            continue
+
+        if marker.strip() and not Marker(marker.strip()).evaluate(environment):
+            continue
+
+        kept.append(requirement.strip())
+
+    return "\n".join(kept) + "\n"
+
+
+def normalized(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def required_names(requirements: str) -> list[str]:
+    found = (REQUIREMENT_NAME.match(line.strip()) for line in requirements.splitlines())
+
+    return [normalized(match.group()) for match in found if match]
+
+
+def tree_bytes(folder: Path) -> int:
+    return sum(item.stat().st_size for item in folder.rglob("*") if item.is_file())
+
+
+def verify_python(artifacts: Path, requirements: str) -> None:
+    """Stop a package that cannot run: a requirement with no installed distribution, or a size no real install of that many requirements reaches."""
+    names = required_names(requirements)
+
+    if not names:
+        return
+
+    installed = {
+        normalized(item.name.removesuffix(".dist-info").rsplit("-", 1)[0])
+        for item in artifacts.glob("*.dist-info")
+    }
+    missing = [name for name in names if name not in installed]
+    size = tree_bytes(artifacts)
+    smallest = MIN_BYTES_PER_REQUIREMENT * len(names)
+
+    if missing or size < smallest:
+        raise SystemExit(
+            f"ap-build package: the package is {size} bytes (at least {smallest} expected) "
+            f"and has {len(names) - len(missing)} of {len(names)} requirements installed"
+            + (f"; missing: {', '.join(missing)}" if missing else "")
+        )
+
+
 def package_python(root: Path, artifacts: Path) -> None:
     pip = (
         f'python -m pip install --quiet --upgrade --target "{artifacts}" '
-        f"--platform {PY_PLATFORM[ARCH]} --python-version {PY_VERSION} "
+        f"{pip_platforms()} --python-version {PY_VERSION} "
         f"--implementation cp --only-binary=:all:"
     )
     poetry = (manifest_of(root, "pyproject.toml").get("tool") or {}).get("poetry") or {}
@@ -351,7 +493,9 @@ def package_python(root: Path, artifacts: Path) -> None:
         f'poetry export --no-interaction --only main --without-hashes -f requirements.txt -o "{requirements}"',
         root,
     )
-    sh(f'{pip} -r "{requirements}"', root)
+    wanted = for_target(requirements.read_text(encoding="utf-8"))
+    requirements.write_text(wanted, encoding="utf-8")
+    install(f'{pip} -r "{requirements}"', root)
 
     if poetry.get("package-mode", True):
         dist = root / ".ap-build" / "dist"
@@ -362,10 +506,11 @@ def package_python(root: Path, artifacts: Path) -> None:
         if not wheels:
             raise SystemExit(f"ap-build package: poetry build left no wheel in {dist}")
 
-        sh(f"{pip} --no-deps {wheels}", root)
+        install(f"{pip} --no-deps {wheels}", root)
     else:
         copy_sources(root, artifacts, {"pyproject.toml", "poetry.lock"})
 
+    verify_python(artifacts, wanted)
     write_start(root, artifacts)
 
 

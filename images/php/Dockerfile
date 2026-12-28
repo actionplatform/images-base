@@ -14,6 +14,6 @@ RUN apt-get update -qq \
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 COPY --from=apbuild /opt/ap-build /opt/ap-build
 RUN printf '#!/bin/sh\nexec python3 -m ap_build "$@"\n' > /usr/local/bin/ap-build && chmod +x /usr/local/bin/ap-build
-ENV PYTHONPATH=/opt/ap-build COMPOSER_ALLOW_SUPERUSER=1
+ENV PYTHONPATH=/opt/ap-build AP_LANGUAGE=php COMPOSER_ALLOW_SUPERUSER=1
 WORKDIR /w
 ENTRYPOINT ["ap-build"]

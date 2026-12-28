@@ -25,7 +25,7 @@ Every language you ship needs two images: one with the toolchain to build it, on
 docker run --rm -v "$PWD:/w" ghcr.io/actionplatform/build-node install build test lint package
 ```
 
-Run it in a project with a `platform.toml`; what each verb runs comes from `[build]` there, or the language's convention (see [ap-build](#ap-build)).
+The image knows its language; what each verb runs is the language's convention, or the line in `AP_BUILD_<VERB>` (see [ap-build](#ap-build)).
 
 ## Images
 
@@ -37,7 +37,7 @@ Run it in a project with a `platform.toml`; what each verb runs comes from `[bui
 | <img src="assets/icons/java.svg" width="28" alt="Java"> <img src="assets/icons/kotlin.svg" width="28" alt="Kotlin"> | `build-java` | 17 · **21** · 25 | <img src="assets/icons/maven.svg" width="14" alt=""> Maven 3.9 — Java and Kotlin | `runtime-java` — distroless `java<version>` |
 | <img src="assets/icons/ruby.svg" width="28" alt="Ruby"> | `build-ruby` | **3.3** · 3.4 · 4.0 | bundler · a compiler for native gems | `runtime-ruby` — `ruby:<version>-slim`, non-root (no distroless Ruby exists) |
 | <img src="assets/icons/php.svg" width="28" alt="PHP"> | `build-php` | **8.5** | <img src="assets/icons/composer.svg" width="14" alt=""> composer · a static PHP CLI per target arch (static-php-cli, checksum pinned) | `runtime-php` — `debian:bookworm-slim`, non-root; the package carries its own PHP |
-| <img src="assets/icons/rust.svg" width="28" alt="Rust"> | `build-rust` | **1.90** | rustup · musl · cargo-zigbuild to cross-link arm64/x86_64 | `runtime-rust` — distroless `static` |
+| <img src="assets/icons/rust.svg" width="28" alt="Rust"> | `build-rust` | 1.90 · **1.100** | rustup · musl · cargo-zigbuild to cross-link arm64/x86_64 | `runtime-rust` — distroless `static` |
 | <img src="assets/icons/csharp.svg" width="28" alt="C#"> | `build-csharp` | **10.0** | .NET SDK 9.0 and 10.0 (`global.json` picks) | `runtime-csharp` — `dotnet/runtime-deps`, the package is self-contained |
 
 Every build image also carries `git`, `make`, `zip` and `ap-build` — `make` for `sam build`'s Makefile, `git` and `curl` for CI jobs that run inside the image. `build-python` installs its tools — poetry, poetry-plugin-export, aws-sam-cli — at the exact versions in [`images/python/tools.txt`](images/python/tools.txt) (Dependabot bumps them), in a virtualenv at `/opt/tools`, apart from the interpreter's own packages. `AP_PYTHON` defaults to the interpreter's version, so a Lambda package targets the Python the image runs.
@@ -63,14 +63,15 @@ FROM ghcr.io/actionplatform/build-python:${PYTHON_VERSION} AS build
 
 ## ap-build
 
-The entrypoint. `ap-build <verb>…` runs, in the current directory, what `[build]` in `platform.toml` says for the verb — the language's convention when the project says nothing:
+The entrypoint. `ap-build <verb>…` runs, in the current directory, the line in `AP_BUILD_<VERB>` — the language's convention when the variable is not set:
 
-```toml
-[build]
-install = "npm ci"
-test    = "vitest run"
-start   = "node dist/server.js"
+```bash
+AP_LANGUAGE=node AP_BUILD_TEST="vitest run" ap-build install test
 ```
+
+`AP_LANGUAGE` names the language. Each build image sets it to its own; `build-java` says `java`, so a Kotlin project passes `AP_LANGUAGE=kotlin` for its own `lint`. Outside the images, set it.
+
+The platform keeps an app's configuration and hands `ap-build` its `[build]` table (`install`, `test`, `start`, … and the keys `main`, `jar`, `bin` and `project` below) when it runs a build. A checkout that has a `platform.toml` keeps what the file says over the environment.
 
 | Verb | <img src="assets/icons/python.svg" width="14" alt=""> python | <img src="assets/icons/nodejs.svg" width="14" alt=""> node | <img src="assets/icons/go.svg" width="14" alt=""> go | <img src="assets/icons/java.svg" width="14" alt=""> java · kotlin | <img src="assets/icons/ruby.svg" width="14" alt=""> ruby | <img src="assets/icons/php.svg" width="14" alt=""> php | <img src="assets/icons/rust.svg" width="14" alt=""> rust | <img src="assets/icons/csharp.svg" width="14" alt=""> csharp |
 |---|---|---|---|---|---|---|---|---|
