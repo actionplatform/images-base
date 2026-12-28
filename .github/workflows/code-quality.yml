@@ -51,7 +51,7 @@ jobs:
           python-version: "3.14"
       - uses: actions/setup-node@v5
         with:
-          node-version: lts/*
+          node-version: "24"
       - run: pip install -e ".[dev]" -r images/python/tools.txt cookiecutter
       - run: pytest -q tests
       - run: >-

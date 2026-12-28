@@ -143,6 +143,38 @@ class PackageTest(unittest.TestCase):
     def test_go_arch_names_what_go_build_accepts(self):
         self.assertEqual(GO_ARCH, {"arm64": "arm64", "x86_64": "amd64"})
 
+    def native(self, language: str, arch: str | None) -> list[str]:
+        ran: list[str] = []
+        original = ap_build.sh
+        ap_build.sh = lambda command, cwd, env=None: ran.append(command)
+        self.addCleanup(setattr, ap_build, "sh", original)
+        env = {k: v for k, v in os.environ.items() if k != "AP_ARCH"}
+        env["AP_LANGUAGE"] = language
+
+        if arch is not None:
+            env["AP_ARCH"] = arch
+
+        with mock.patch.dict(os.environ, env, clear=True):
+            package(self.root, self.root / "out")
+
+        return ran
+
+    def test_ruby_and_node_package_for_the_host_arch(self):
+        for language in ("ruby", "node"):
+            for arch in (None, ap_build.HOST_ARCH):
+                with self.subTest(language=language, arch=arch):
+                    self.assertTrue(self.native(language, arch))
+
+    def test_ruby_and_node_refuse_an_arch_other_than_the_host(self):
+        other = "x86_64" if ap_build.HOST_ARCH == "arm64" else "arm64"
+
+        for language in ("ruby", "node"):
+            with (
+                self.subTest(language=language),
+                self.assertRaisesRegex(SystemExit, f"AP_ARCH={other}"),
+            ):
+                self.native(language, other)
+
     def test_ruby_package_carries_the_installed_gems(self):
         (self.root / "platform.toml").write_text('[project]\nlanguage = "ruby"\n')
         (self.root / "Gemfile").write_text('source "https://rubygems.org"\n')
