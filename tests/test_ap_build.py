@@ -144,14 +144,12 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(GO_ARCH, {"arm64": "arm64", "x86_64": "amd64"})
 
     def native(self, language: str, arch: str | None) -> list[str]:
-        (self.root / "platform.toml").write_text(
-            f'[project]\nlanguage = "{language}"\n'
-        )
         ran: list[str] = []
         original = ap_build.sh
         ap_build.sh = lambda command, cwd, env=None: ran.append(command)
         self.addCleanup(setattr, ap_build, "sh", original)
         env = {k: v for k, v in os.environ.items() if k != "AP_ARCH"}
+        env["AP_LANGUAGE"] = language
 
         if arch is not None:
             env["AP_ARCH"] = arch
