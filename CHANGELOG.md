@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.2 — 2026-12-28
+
+### Chores
+- **deps:** bump docker/login-action from 3 to 4 (#12)
+- **deps:** bump actions/setup-python from 6 to 7 (#15)
+- **deps:** bump docker/metadata-action from 5 to 6 (#16)
+
 ## v0.8.1 — 2026-12-28
 
 ### Bug Fixes
