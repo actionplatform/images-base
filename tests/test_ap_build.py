@@ -274,6 +274,16 @@ class PackageTest(unittest.TestCase):
 
         self.assertEqual((self.root / "out" / "app.jar").read_text(), "app-1.0-all.jar")
 
+    def test_the_environment_names_the_jar_without_a_file(self):
+        self.jvm("app-1.0.jar", "app-1.0-all.jar")
+        (self.root / "platform.toml").unlink()
+        values = {"AP_LANGUAGE": "java", "AP_BUILD_JAR": "target/app-1.0-all.jar"}
+
+        with mock.patch.dict(os.environ, values):
+            package(self.root, self.root / "out")
+
+        self.assertEqual((self.root / "out" / "app.jar").read_text(), "app-1.0-all.jar")
+
     def test_a_single_jar_is_shipped(self):
         self.jvm("app-1.0.jar", "app-1.0-sources.jar")
 
@@ -374,6 +384,23 @@ class PolyglotPackageTest(unittest.TestCase):
         self.assertIn(f"-r {ap_build.DOTNET_RID[ap_build.ARCH]}", self.ran[0])
         self.assertIn("--self-contained true", self.ran[0])
         self.assertIn("exec ./Api", (self.out / "bootstrap").read_text())
+
+    def test_the_environment_names_what_to_build_without_a_file(self):
+        (self.root / "Api.csproj").write_text("<Project />")
+        values = {
+            "AP_BUILD_MAIN": "./cmd/api",
+            "AP_BUILD_BIN": "worker",
+            "AP_BUILD_PROJECT": "Api.csproj",
+        }
+
+        with mock.patch.dict(os.environ, values):
+            ap_build.package_go(self.root, self.out)
+
+            self.assertTrue(self.ran[-1].endswith(" ./cmd/api"))
+            self.assertEqual(ap_build.rust_binary(self.root), "worker")
+            self.assertEqual(
+                ap_build.dotnet_project(self.root), self.root / "Api.csproj"
+            )
 
     def test_csharp_with_two_web_projects_asks_for_one(self):
         (self.root / "platform.toml").write_text('[project]\nlanguage = "csharp"\n')
