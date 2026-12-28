@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.1 — 2026-12-28
+
+### Bug Fixes
+- **images:** set the language of each build image (#94) (#95)
+
 ## v0.8.0 — 2026-12-28
 
 ### Features
