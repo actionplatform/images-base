@@ -111,6 +111,7 @@ jobs:
           cache-from: type=gha,scope=build-${{ matrix.language }}-${{ matrix.version }}
           cache-to: type=gha,mode=max,scope=build-${{ matrix.language }}-${{ matrix.version }}
       - run: pipx run cookiecutter --no-input -o out templates/${{ matrix.template }} project_name=demo _${{ matrix.language }}_version=${{ matrix.version }}
+      - run: rm -f out/demo/platform.toml
       - if: matrix.language == 'python'
         run: docker run --rm -v "$PWD/out/demo:/w" --entrypoint poetry build-python:test lock --no-interaction
       - if: matrix.language != 'ruby'

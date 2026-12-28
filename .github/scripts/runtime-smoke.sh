@@ -15,6 +15,7 @@ docker build -q -f "images/$language/runtime.Dockerfile" --build-arg "BASE=$runt
 cookiecutter --no-input -o "$work" "$templates/$template" project_name=demo "_${language}_version=$version" >/dev/null
 cookiecutter --no-input -o "$work/overlay" "$templates/cloud/docker" project_name=demo "language=$language" type=web ci=github >/dev/null
 cp -R "$work/overlay/demo/." "$work/demo/"
+rm -f "$work/demo/platform.toml"
 
 if [ "$language" = python ]; then
   docker run --rm -v "$work/demo:/w" --entrypoint poetry "$image/build-$language:$version" lock --no-interaction >/dev/null

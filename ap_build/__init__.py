@@ -1,6 +1,6 @@
 """ap-build: one verb per step — install, build, test, lint, package, start — the same in every language.
 
-What a verb runs comes from `[build]` in the project's platform.toml, else from `AP_BUILD_<VERB>`; with neither, the language's convention (read from `[project] language`, else `AP_LANGUAGE`) does.
+What a verb runs comes from `AP_BUILD_<VERB>`, else the convention of the language in `AP_LANGUAGE`. A checkout that has a platform.toml keeps what its `[build]` and `[project] language` say.
 
 `package` produces what a Lambda Web Adapter function runs: the app and its dependencies under `AP_ARTIFACTS`, plus `run.sh` (managed runtimes) with the start command baked in — or `bootstrap` (Go, PHP, Rust, C#: provided.al2023). `start` runs the command that serves HTTP on `$PORT`. `sam-build` leaves what `sam build` would, packaged the same way, on a machine without make.
 
@@ -150,7 +150,7 @@ def language_of(root: Path) -> str:
 
     if language not in LANGUAGES:
         raise SystemExit(
-            f"ap-build: [project] language {language!r} is not one of {', '.join(LANGUAGES)}"
+            f"ap-build: language {language!r} is not one of {', '.join(LANGUAGES)}: set AP_LANGUAGE"
         )
 
     return language

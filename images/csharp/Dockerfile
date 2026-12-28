@@ -15,6 +15,6 @@ RUN apt-get update -qq \
  && rm /tmp/dotnet-install.sh
 COPY --from=apbuild /opt/ap-build /opt/ap-build
 RUN printf '#!/bin/sh\nexec python3 -m ap_build "$@"\n' > /usr/local/bin/ap-build && chmod +x /usr/local/bin/ap-build
-ENV PYTHONPATH=/opt/ap-build DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+ENV PYTHONPATH=/opt/ap-build AP_LANGUAGE=csharp DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 WORKDIR /w
 ENTRYPOINT ["ap-build"]
