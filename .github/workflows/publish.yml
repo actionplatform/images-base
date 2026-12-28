@@ -28,7 +28,7 @@ jobs:
             echo "::error::images publish a X.Y.Z release only (got $VERSION)"
             exit 1
           fi
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: v${{ inputs.version }}
       - id: matrix
@@ -47,7 +47,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.matrix.outputs.include) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: v${{ inputs.version }}
       - uses: docker/setup-qemu-action@v3
