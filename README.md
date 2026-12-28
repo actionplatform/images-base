@@ -25,7 +25,7 @@ Every language you ship needs two images: one with the toolchain to build it, on
 docker run --rm -v "$PWD:/w" ghcr.io/actionplatform/build-node install build test lint package
 ```
 
-Run it in a project with a `platform.toml`; what each verb runs comes from `[build]` there, or the language's convention (see [ap-build](#ap-build)).
+The image knows its language; what each verb runs is the language's convention, or the line in `AP_BUILD_<VERB>` (see [ap-build](#ap-build)).
 
 ## Images
 
@@ -63,16 +63,15 @@ FROM ghcr.io/actionplatform/build-python:${PYTHON_VERSION} AS build
 
 ## ap-build
 
-The entrypoint. `ap-build <verb>…` runs, in the current directory, what `[build]` in `platform.toml` says for the verb — the language's convention when the project says nothing:
+The entrypoint. `ap-build <verb>…` runs, in the current directory, the line in `AP_BUILD_<VERB>` — the language's convention when the variable is not set:
 
-```toml
-[build]
-install = "npm ci"
-test    = "vitest run"
-start   = "node dist/server.js"
+```bash
+AP_LANGUAGE=node AP_BUILD_TEST="vitest run" ap-build install test
 ```
 
-A checkout without `platform.toml` passes the same values in the environment: `AP_LANGUAGE` names the language, and `AP_BUILD_<VERB>` (`AP_BUILD_START`, `AP_BUILD_TEST`, …) gives a verb's line. The file wins when it says something.
+`AP_LANGUAGE` names the language. Each build image sets it to its own; `build-java` says `java`, so a Kotlin project passes `AP_LANGUAGE=kotlin` for its own `lint`. Outside the images, set it.
+
+The platform keeps an app's configuration and hands `ap-build` its `[build]` table (`install`, `test`, `start`, … and the keys `main`, `jar`, `bin` and `project` below) when it runs a build. A checkout that has a `platform.toml` keeps what the file says over the environment.
 
 | Verb | <img src="assets/icons/python.svg" width="14" alt=""> python | <img src="assets/icons/nodejs.svg" width="14" alt=""> node | <img src="assets/icons/go.svg" width="14" alt=""> go | <img src="assets/icons/java.svg" width="14" alt=""> java · kotlin | <img src="assets/icons/ruby.svg" width="14" alt=""> ruby | <img src="assets/icons/php.svg" width="14" alt=""> php | <img src="assets/icons/rust.svg" width="14" alt=""> rust | <img src="assets/icons/csharp.svg" width="14" alt=""> csharp |
 |---|---|---|---|---|---|---|---|---|

@@ -11,6 +11,8 @@ cookiecutter --no-input -o out $Template project_name=demo
 cookiecutter --no-input -o overlay $Overlay project_name=demo language=$Language type=web ci=github
 python -c "import shutil; shutil.copytree('overlay/demo', 'out/demo', dirs_exist_ok=True)"
 Push-Location out/demo
+Remove-Item platform.toml -ErrorAction SilentlyContinue
+$env:AP_LANGUAGE = $Language
 
 if ($Language -eq 'python') {
     poetry lock --no-interaction

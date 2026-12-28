@@ -12,6 +12,6 @@ RUN apt-get update -qq \
  && pip3 install --no-cache-dir --break-system-packages cargo-zigbuild==0.25.1 ziglang==0.13.0.post1
 COPY --from=apbuild /opt/ap-build /opt/ap-build
 RUN printf '#!/bin/sh\nexec python3 -m ap_build "$@"\n' > /usr/local/bin/ap-build && chmod +x /usr/local/bin/ap-build
-ENV PYTHONPATH=/opt/ap-build
+ENV PYTHONPATH=/opt/ap-build AP_LANGUAGE=rust
 WORKDIR /w
 ENTRYPOINT ["ap-build"]
